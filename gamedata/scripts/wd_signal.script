@@ -163,6 +163,17 @@ function get_jam()
     return jam
 end
 
+-- Position fix error in metres, a slow wander that grows with the jam
+function get_fix_error()
+    local reach = get_jam() * config.FIX_ERROR
+    if reach <= 0 then
+        return 0, 0
+    end
+    local t = time_global() / 1000
+    return reach * (math.sin(t * 0.31 + 1.7) + 0.5 * math.sin(t * 0.83 + 4.1)) / 1.5,
+        reach * (math.sin(t * 0.27 + 0.4) + 0.5 * math.sin(t * 0.71 + 2.9)) / 1.5
+end
+
 function is_map_jammed()
     return not unlocked[level.name()] and get_jam() >= config.MAP_LOST_JAM
 end

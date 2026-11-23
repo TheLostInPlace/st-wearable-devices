@@ -631,6 +631,11 @@ function update_screen()
     state.quest = nil
     local actor = db.actor
     local actor_pos = actor and actor:position()
+    if actor_pos then
+        local error_x, error_z = wd_signal.get_fix_error()
+        actor_pos.x = actor_pos.x + error_x
+        actor_pos.z = actor_pos.z + error_z
+    end
     if view.has_map() and actor_pos then
         state.layers = view.get_layers(actor_pos, frame.span_x, frame.span_y)
         state.has_map = state.layers ~= nil

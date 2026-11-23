@@ -66,6 +66,9 @@ SAMPLE_SECONDS = 1
 -- Static in the navigation box at full jam
 STATIC_AT_FULL_JAM = 1
 
+-- The position fix wanders up to this many metres at full jam, so the map drifts under the arrow
+FIX_ERROR = 30
+
 -- Under this signal the device shows connecting, and no signal after CONNECT_SECONDS at 0
 -- A weak signal counts as back only above RECONNECT_SIGNAL, so the wander cannot flick the notice
 WEAK_SIGNAL = 0.35
