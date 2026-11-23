@@ -1,5 +1,5 @@
 -- Signal loss tuning, jam is a share of 1 where 1 cuts the signal, distances in metres, times in real seconds
--- The jam at the actor is the larger of the level's jam and every area's jam on that level
+-- The jam at the actor is the larger of the level's jam and every area and held camp's jam on that level
 
 -- Whole level jam, levels missing here have none except the stock no news levels, which jam fully
 LEVEL_JAM = {
@@ -26,6 +26,13 @@ AREAS = {
         { smart = "red_smart_terrain_4_3", radius = 100, edge = 60, jam = 0.6 },
     },
 }
+
+-- A smart terrain jams like an area while living stalkers of these communities hold jobs there
+CAMP_COMMUNITIES = { monolith = true }
+CAMP = { radius = 40, edge = 60, jam = 1 }
+
+-- A player whose true community is listed here keeps only the stock no news jam
+EXEMPT_COMMUNITIES = { monolith = true }
 
 -- Above this world height the level's jam lifts, fading in over HEIGHT_EDGE metres below it
 -- Levels missing here keep their jam at any height, the values follow Fatal Error

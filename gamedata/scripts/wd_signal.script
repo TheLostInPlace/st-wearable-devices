@@ -10,16 +10,19 @@ local low_since = nil
 local back_until = nil
 local missing_smarts = {}
 local unlocked = {}
+local smarts_level = nil
+local level_smarts = {}
+
+local function is_exempt()
+    return config.EXEMPT_COMMUNITIES[get_actor_true_community()] == true
+end
 
 function get_level_jam(level_name)
-    local level_jam = config.LEVEL_JAM[level_name]
-    if level_jam then
-        return level_jam
+    local stock = dynamic_news_helper and dynamic_news_helper.IsInvalidMap and dynamic_news_helper.IsInvalidMap(level_name) and 1 or 0
+    if is_exempt() then
+        return stock
     end
-    if dynamic_news_helper and dynamic_news_helper.IsInvalidMap and dynamic_news_helper.IsInvalidMap(level_name) then
-        return 1
-    end
-    return 0
+    return config.LEVEL_JAM[level_name] or stock
 end
 
 local function get_smart(name)
@@ -41,11 +44,7 @@ local function get_centre(area)
 end
 
 -- Full jam inside the radius, falling off to none across the edge
-local function get_area_jam(area, pos)
-    local centre = get_centre(area)
-    if not centre then
-        return 0
-    end
+local function get_jam_around(centre, area, pos)
     local dx, dz = pos.x - centre.x, pos.z - centre.z
     local past = math.sqrt(dx * dx + dz * dz) - area.radius
     if past <= 0 then
@@ -58,13 +57,52 @@ local function get_area_jam(area, pos)
     return area.jam * (1 - past / edge)
 end
 
+local function get_area_jam(area, pos)
+    local centre = get_centre(area)
+    return centre and get_jam_around(centre, area, pos) or 0
+end
+
+local function get_level_smarts()
+    local level_name = level.name()
+    if smarts_level ~= level_name then
+        smarts_level = level_name
+        level_smarts = {}
+        local gg = game_graph()
+        local level_id = gg:vertex(db.actor:game_vertex_id()):level_id()
+        for name, smart in pairs(SIMBOARD.smarts_by_names) do
+            if gg:vertex(smart.m_game_vertex_id):level_id() == level_id then
+                level_smarts[name] = smart
+            end
+        end
+    end
+    return level_smarts
+end
+
+local function is_camp_held(smart)
+    for _, info in pairs(smart.npc_info) do
+        local se_obj = info.se_obj
+        if info.stype == 0 and se_obj and se_obj:alive() and config.CAMP_COMMUNITIES[se_obj:community()] then
+            return true
+        end
+    end
+    return false
+end
+
 function get_jam_at(level_name, pos)
     local found = get_level_jam(level_name)
-    if not pos then
+    if not pos or is_exempt() then
         return found
     end
     for _, area in ipairs(config.AREAS[level_name] or {}) do
         found = math.max(found, get_area_jam(area, pos))
+    end
+    if level_name == level.name() then
+        for _, smart in pairs(get_level_smarts()) do
+            local camp_jam = get_jam_around(smart.position, config.CAMP, pos)
+            if camp_jam > found and is_camp_held(smart) then
+                found = camp_jam
+            end
+        end
     end
     local clear = config.CLEAR_HEIGHT[level_name]
     if clear then
@@ -181,19 +219,16 @@ end
 -- Logs the actor's level, position, jam and nearest smart terrain, for placing areas and heights from the debug menu
 function print_place()
     local pos = db.actor:position()
-    local gg = game_graph()
-    local level_id = gg:vertex(db.actor:game_vertex_id()):level_id()
     local nearest, nearest_dist = nil, nil
-    for name, smart in pairs(SIMBOARD.smarts_by_names) do
-        if gg:vertex(smart.m_game_vertex_id):level_id() == level_id then
-            local dist = math.sqrt((pos.x - smart.position.x) ^ 2 + (pos.z - smart.position.z) ^ 2)
-            if not nearest_dist or dist < nearest_dist then
-                nearest, nearest_dist = name, dist
-            end
+    for name, smart in pairs(get_level_smarts()) do
+        local dist = math.sqrt((pos.x - smart.position.x) ^ 2 + (pos.z - smart.position.z) ^ 2)
+        if not nearest_dist or dist < nearest_dist then
+            nearest, nearest_dist = name, dist
         end
     end
-    local text = string.format("wd_signal place level %s x %.1f y %.1f z %.1f jam %.2f nearest %s at %.1f m", level.name(), pos.x, pos.y,
-        pos.z, get_jam_at(level.name(), pos), tostring(nearest), nearest_dist or -1)
+    local text = string.format("wd_signal place level %s x %.1f y %.1f z %.1f jam %.2f nearest %s at %.1f m held %s", level.name(), pos.x,
+        pos.y, pos.z, get_jam_at(level.name(), pos), tostring(nearest), nearest_dist or -1,
+        tostring(nearest and is_camp_held(level_smarts[nearest])))
     printf(text)
     return text
 end
@@ -224,6 +259,7 @@ function register()
         on_start = function()
             unlocked = {}
             sampled_at = nil
+            smarts_level = nil
         end,
     })
     for _, chip in ipairs(config.CHIPS) do
