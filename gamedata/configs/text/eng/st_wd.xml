@@ -132,7 +132,7 @@
 		<text>Promin Connector Module</text>
 	</string>
 	<string id="st_promin_module_conn_descr">
-		<text>NOT IMPLEMENTED</text>
+		<text>Antenna and signal amplifier for the Promin. Cuts interference in jammed areas, so the device keeps comms and maps where an unaided one loses them. Has no effect where the jamming is total.\nCan only be installed into upgraded Promin</text>
 	</string>
 	<string id="st_promin_module_side">
 		<text>Promin Environmental Module</text>
@@ -157,6 +157,27 @@
 	</string>
 	<string id="st_promin_module_remove">
 		<text>remove module</text>
+	</string>
+	<string id="st_wd_map_chip_x16">
+		<text>Map Data Chip: X16</text>
+	</string>
+	<string id="st_wd_map_chip_x18">
+		<text>Map Data Chip: X18</text>
+	</string>
+	<string id="st_wd_map_chip_x8">
+		<text>Map Data Chip: X8</text>
+	</string>
+	<string id="st_wd_map_chip_jupiter_underground">
+		<text>Map Data Chip: Jupiter Underground</text>
+	</string>
+	<string id="st_wd_map_chip_descr">
+		<text>Survey data of a laboratory complex, recorded by an Ecologist expedition. Loading it into a wearable device restores that level's map where interference blocks the satellite charts. Comms stay jammed. The chip is used up when loaded.</text>
+	</string>
+	<string id="st_wd_map_chip_load">
+		<text>load map data</text>
+	</string>
+	<string id="st_wd_map_chip_loaded">
+		<text>Map data loaded</text>
 	</string>
 
 	<!-- Vektor -->

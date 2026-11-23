@@ -1,4 +1,5 @@
 local config = wd_signal_config
+local SAVE_KEY = "wd_signal"
 
 local signal = 1
 local jam = 0
@@ -8,6 +9,7 @@ local sampled_level = nil
 local low_since = nil
 local back_until = nil
 local missing_smarts = {}
+local unlocked = {}
 
 function get_level_jam(level_name)
     local level_jam = config.LEVEL_JAM[level_name]
@@ -78,8 +80,15 @@ local function is_cut()
     return xr_conditions and xr_conditions.surge_started and xr_conditions.surge_started()
 end
 
+function has_antenna()
+    return d_promin.is_bay_active("conn") and d_promin.is_module_installed("conn") and d_promin.is_powered()
+end
+
 local function sample(now)
     jam = get_jam_at(level.name(), db.actor and db.actor:position())
+    if jam > 0 and jam < 1 and has_antenna() then
+        jam = math.max(jam - config.ANTENNA_CUT, 0)
+    end
     if is_cut() or jam >= 1 then
         wander = 0
         signal = 0
@@ -117,7 +126,36 @@ function get_jam()
 end
 
 function is_map_jammed()
-    return get_jam() >= config.MAP_LOST_JAM
+    return not unlocked[level.name()] and get_jam() >= config.MAP_LOST_JAM
+end
+
+local function get_chip(section)
+    for _, chip in ipairs(config.CHIPS) do
+        if chip.section == section then
+            return chip
+        end
+    end
+end
+
+function is_level_unlocked(level_name)
+    return unlocked[level_name] == true
+end
+
+function get_chip_menu_text(obj)
+    local chip = get_chip(obj and obj:section())
+    if not chip or unlocked[chip.level] then
+        return nil
+    end
+    return "st_wd_map_chip_load"
+end
+
+function load_chip(obj)
+    if not get_chip_menu_text(obj) then
+        return
+    end
+    unlocked[get_chip(obj:section()).level] = true
+    alife_release(obj)
+    actor_menu.set_msg(1, game.translate_string("st_wd_map_chip_loaded"), 4)
 end
 
 function get_signal()
@@ -158,4 +196,37 @@ function print_place()
         pos.z, get_jam_at(level.name(), pos), tostring(nearest), nearest_dist or -1)
     printf(text)
     return text
+end
+
+local function save_state(m_data)
+    local levels = {}
+    for level_name in pairs(unlocked) do
+        levels[#levels + 1] = level_name
+    end
+    m_data[SAVE_KEY] = { unlocked = levels }
+end
+
+local function load_state(m_data)
+    unlocked = {}
+    local saved = m_data[SAVE_KEY]
+    for _, level_name in ipairs(type(saved) == "table" and saved.unlocked or {}) do
+        unlocked[level_name] = true
+    end
+end
+
+function register()
+    wd_core.register({
+        id = "wd_signal",
+        callbacks = {
+            save_state = { save_state },
+            load_state = { load_state },
+        },
+        on_start = function()
+            unlocked = {}
+            sampled_at = nil
+        end,
+    })
+    for _, chip in ipairs(config.CHIPS) do
+        wd_trader.register(chip.section, 1, nil, config.CHIP_TRADE_PROFILES)
+    end
 end

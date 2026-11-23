@@ -5,11 +5,21 @@ local NON_SUPPLIER_TRADE =
 
 local sections = {}
 
-function register(section, count, min_supply)
+-- profiles limits the stock to trade profiles whose path holds one of the listed names
+function register(section, count, min_supply, profiles)
     if not section then
         return
     end
-    sections[section] = sections[section] or { count = count or 1, min_supply = min_supply }
+    sections[section] = sections[section] or { count = count or 1, min_supply = min_supply, profiles = profiles }
+end
+
+local function has_profile(cfg, profiles)
+    for _, name in ipairs(profiles) do
+        if cfg:find(name, 1, true) then
+            return true
+        end
+    end
+    return false
 end
 
 local function get_supply_level(npc, cfg)
@@ -27,11 +37,13 @@ local function get_stock(npc, cfg)
     local stock = {}
     local supply
     for section, entry in pairs(sections) do
-        if entry.min_supply then
-            supply = supply or get_supply_level(npc, cfg)
-        end
-        if not entry.min_supply or supply >= entry.min_supply then
-            stock[section] = entry.count
+        if not entry.profiles or has_profile(cfg, entry.profiles) then
+            if entry.min_supply then
+                supply = supply or get_supply_level(npc, cfg)
+            end
+            if not entry.min_supply or supply >= entry.min_supply then
+                stock[section] = entry.count
+            end
         end
     end
     return stock

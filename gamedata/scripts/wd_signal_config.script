@@ -35,6 +35,20 @@ CLEAR_HEIGHT = {
 }
 HEIGHT_EDGE = 5
 
+-- A worn and powered Promin with the connector module cuts any jam under 1 by this much
+ANTENNA_CUT = 0.4
+
+-- Map data chips, each unlocks one jammed level's map for the rest of the save
+CHIPS = {
+    { section = "wd_map_chip_x16", level = "l08u_brainlab" },
+    { section = "wd_map_chip_x18", level = "l04u_labx18" },
+    { section = "wd_map_chip_x8", level = "labx8" },
+    { section = "wd_map_chip_jupiter_underground", level = "jupiter_underground" },
+}
+
+-- Only these trade profiles stock the chips
+CHIP_TRADE_PROFILES = { "trade_ecolog_sakharov", "trade_ecolog_hermann" }
+
 -- The map drops the level layer and its marks from this jam up
 MAP_LOST_JAM = 0.5
 
