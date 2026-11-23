@@ -104,6 +104,9 @@ function new(deps)
             return ini_file(reader, "$game_levels$")
         end
     local get_maps_ini = deps.get_maps_ini or game_ini
+    local is_detail_hidden = deps.is_detail_hidden or function()
+        return false
+    end
     local view = {}
     local bounds = nil
     local layers = {}
@@ -157,7 +160,9 @@ function new(deps)
             return
         end
         add_global_layer(level_name)
-        add_level_layer(level_ini)
+        if not is_detail_hidden(level_name) then
+            add_level_layer(level_ini)
+        end
         if #layers == 0 then
             bounds = nil
         end

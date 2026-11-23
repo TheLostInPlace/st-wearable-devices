@@ -1,0 +1,161 @@
+local config = wd_signal_config
+
+local signal = 1
+local jam = 0
+local wander = 0
+local sampled_at = nil
+local sampled_level = nil
+local low_since = nil
+local back_until = nil
+local missing_smarts = {}
+
+function get_level_jam(level_name)
+    local level_jam = config.LEVEL_JAM[level_name]
+    if level_jam then
+        return level_jam
+    end
+    if dynamic_news_helper and dynamic_news_helper.IsInvalidMap and dynamic_news_helper.IsInvalidMap(level_name) then
+        return 1
+    end
+    return 0
+end
+
+local function get_smart(name)
+    return SIMBOARD and SIMBOARD.smarts_by_names and SIMBOARD.smarts_by_names[name]
+end
+
+local function get_centre(area)
+    if not area.smart then
+        return area.x and area.z and area
+    end
+    local smart = get_smart(area.smart)
+    if smart then
+        return smart.position
+    end
+    if not missing_smarts[area.smart] then
+        missing_smarts[area.smart] = true
+        printf("! wd_signal: no smart terrain %s for a jam area", area.smart)
+    end
+end
+
+-- Full jam inside the radius, falling off to none across the edge
+local function get_area_jam(area, pos)
+    local centre = get_centre(area)
+    if not centre then
+        return 0
+    end
+    local dx, dz = pos.x - centre.x, pos.z - centre.z
+    local past = math.sqrt(dx * dx + dz * dz) - area.radius
+    if past <= 0 then
+        return area.jam
+    end
+    local edge = area.edge or 0
+    if past >= edge then
+        return 0
+    end
+    return area.jam * (1 - past / edge)
+end
+
+function get_jam_at(level_name, pos)
+    local found = get_level_jam(level_name)
+    if not pos then
+        return found
+    end
+    for _, area in ipairs(config.AREAS[level_name] or {}) do
+        found = math.max(found, get_area_jam(area, pos))
+    end
+    local clear = config.CLEAR_HEIGHT[level_name]
+    if clear then
+        found = found * clamp((clear - pos.y) / config.HEIGHT_EDGE, 0, 1)
+    end
+    return found
+end
+
+local function is_cut()
+    if item_device and item_device.is_pda_charged and not item_device.is_pda_charged(true) then
+        return true
+    end
+    return xr_conditions and xr_conditions.surge_started and xr_conditions.surge_started()
+end
+
+local function sample(now)
+    jam = get_jam_at(level.name(), db.actor and db.actor:position())
+    if is_cut() or jam >= 1 then
+        wander = 0
+        signal = 0
+    elseif jam > 0 then
+        local reach = config.SIGNAL_WANDER
+        wander = clamp(wander + (math.random() - 0.5) * reach, -reach, reach)
+        signal = clamp(1 - jam + wander, 0, 1)
+    else
+        wander = 0
+        signal = 1
+    end
+    if signal < config.WEAK_SIGNAL then
+        low_since = low_since or now
+        back_until = nil
+    elseif low_since and signal >= config.RECONNECT_SIGNAL then
+        low_since = nil
+        back_until = now + config.CONNECTED_SECONDS * 1000
+    end
+end
+
+local function update()
+    local now = time_global()
+    local level_name = level.name()
+    if not sampled_at or now - sampled_at >= config.SAMPLE_SECONDS * 1000 or level_name ~= sampled_level then
+        sampled_at = now
+        sampled_level = level_name
+        sample(now)
+    end
+    return now
+end
+
+function get_jam()
+    update()
+    return jam
+end
+
+function is_map_jammed()
+    return get_jam() >= config.MAP_LOST_JAM
+end
+
+function get_signal()
+    update()
+    return signal
+end
+
+-- connecting, none or connected while a notice is due, else nil
+function get_notice()
+    local now = update()
+    if low_since then
+        if signal > 0 or now - low_since < config.CONNECT_SECONDS * 1000 then
+            return "connecting"
+        end
+        return "none"
+    end
+    if back_until and now < back_until then
+        return "connected"
+    end
+    return nil
+end
+
+-- Logs the actor's level, position, jam and nearest smart terrain, for placing areas and heights from the debug menu
+function print_place()
+    local pos = db.actor:position()
+    local gg = game_graph()
+    local level_id = gg:vertex(db.actor:game_vertex_id()):level_id()
+    local nearest, nearest_dist = nil, nil
+    for name, smart in pairs(SIMBOARD.smarts_by_names) do
+        if gg:vertex(smart.m_game_vertex_id):level_id() == level_id then
+            local dist = math.sqrt((pos.x - smart.position.x) ^ 2 + (pos.z - smart.position.z) ^ 2)
+            if not nearest_dist or dist < nearest_dist then
+                nearest, nearest_dist = name, dist
+            end
+        end
+    end
+    local text = string.format("wd_signal place level %s x %.1f y %.1f z %.1f jam %.2f nearest %s at %.1f m", level.name(), pos.x, pos.y,
+        pos.z, get_jam_at(level.name(), pos), tostring(nearest), nearest_dist or -1)
+    printf(text)
+    return text
+end

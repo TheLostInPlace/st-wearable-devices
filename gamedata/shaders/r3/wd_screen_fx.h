@@ -4,7 +4,7 @@
 #if defined(SHADER_BUS) && SHADER_BUS >= 7
 #include "wd_hash.h"
 
-// x interference level, written by wd_screen_fx.script
+// x interference level on every screen, y navigation jam, written by wd_screen_fx.script
 uniform float4	bus_wd_screen_interference;
 uniform float4	bus_engine_sun_los;
 
@@ -49,6 +49,9 @@ float3 get_sun_glare ( float2 panel )
 float3 apply_screen_fx ( float3 rgb, float2 norm, float2 grid, float2 panel, bool roll )
 {
 	float level	= bus_wd_screen_interference.x;
+#ifdef WD_NAV_JAM
+	level		= max( level, bus_wd_screen_interference.y );
+#endif
 	[branch] if ( level > 0.0 )
 		rgb		= apply_interference( rgb, level, norm, grid, roll );
 	[branch] if ( bus_engine_sun_los.x > 0.5 )

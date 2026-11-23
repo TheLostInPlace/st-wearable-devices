@@ -318,19 +318,6 @@ function mark_seen(id)
     end
 end
 
-function is_signal_ok()
-    if item_device and item_device.is_pda_charged and not item_device.is_pda_charged(true) then
-        return false
-    end
-    if dynamic_news_helper and dynamic_news_helper.IsInvalidMap and dynamic_news_helper.IsInvalidMap(level.name()) then
-        return false
-    end
-    if xr_conditions and xr_conditions.surge_started and xr_conditions.surge_started() then
-        return false
-    end
-    return true
-end
-
 local function normalize_space(text)
     return (text:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
 end

@@ -4,10 +4,11 @@ UPDATE_MS = 100
 PSY_WEIGHT = 0.6
 
 local OWNER = "Wearable Devices"
-local DESCRIPTION = "device screen interference level in x: 1 in an emission or psy storm, else scaled psy strain"
+local DESCRIPTION = "device screen interference, x on every screen from an emission or psy, y in the navigation box from a jam"
 
 local token = nil
 local published_level = nil
+local published_jam = nil
 
 local function get_level()
     -- Fatal Error - use FE glitch calculations
@@ -26,11 +27,13 @@ end
 
 local function update()
     local level = get_level()
-    if level == published_level then
+    local jam = wd_signal.get_jam() * wd_signal_config.STATIC_AT_FULL_JAM
+    if level == published_level and jam == published_jam then
         return
     end
     published_level = level
-    shader_bus.set(token, level, 0, 0, 0)
+    published_jam = jam
+    shader_bus.set(token, level, jam, 0, 0)
 end
 
 function register()

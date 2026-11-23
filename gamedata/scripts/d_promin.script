@@ -19,6 +19,7 @@ local page = d_promin_config.COMMS_PAGE
 local preview_page = nil
 local map_view = nil
 local last_level_name = nil
+local last_map_jammed = nil
 local marks_collector = nil
 local next_idle_update = 0
 local allow_quest_refresh = wd_core.throttle(QUEST_REFRESH_MS)
@@ -415,15 +416,17 @@ end
 
 local function get_map_view()
     if not map_view then
-        map_view = wd_map_minimap.new({})
+        map_view = wd_map_minimap.new({ is_detail_hidden = wd_signal.is_map_jammed })
     end
     return map_view
 end
 
 local function refresh_map_level()
     local level_name = level.name()
-    if level_name ~= last_level_name then
+    local jammed = wd_signal.is_map_jammed()
+    if level_name ~= last_level_name or jammed ~= last_map_jammed then
         last_level_name = level_name
+        last_map_jammed = jammed
         get_map_view().refresh()
     end
 end
@@ -638,7 +641,9 @@ function update_screen()
         player_pos = player_pos_scratch
         player_pos.x, player_pos.y, player_pos.z = wd_compass.get_global_xyz(actor_pos, actor_gvid)
     end
-    if player_pos then
+    if last_map_jammed then
+        state.marks = collect_marks(zoom, frame.frame, nil, nil, 0, nil)
+    elseif player_pos then
         local actor_level = wd_compass.get_level_id_of(actor_gvid)
         local target, category = refresh_quest_target()
         state.marks = collect_marks(zoom, frame.frame, player_pos, actor_level, frame.range, target and target.id)

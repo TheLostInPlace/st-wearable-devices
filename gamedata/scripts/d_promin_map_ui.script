@@ -8,7 +8,7 @@ local scratch_size = vector2()
 local scratch_rect = Frect()
 
 local binder = wd_screen.new_binder(d_promin_config.SCREEN_SHADER)
-local map_binder = wd_screen.new_binder(d_promin_config.MAP_SHADER)
+local map_binder = wd_screen.new_binder(d_promin_config.NAV_SHADER)
 
 local px = d_promin_config.get_px()
 
@@ -244,6 +244,7 @@ end
 
 local function hide_all(page)
     page.chrome.set_visible(false)
+    set_shown(page.jam_fill, false)
     for _, slot in ipairs(page.map_slots) do
         set_shown(slot, false)
     end
@@ -372,6 +373,11 @@ function build(ctx)
         wnd = ctx.wnd,
     })
 
+    -- Black under the map layers so a jam's static fills the whole box where no layer reaches
+    page.jam_fill = { widget = ctx.init("map") }
+    page.jam_fill.widget:SetStretchTexture(true)
+    page.jam_fill.widget:SetTextureColor(GetARGB(255, 0, 0, 0))
+    map_binder.set(page.jam_fill.widget, wd_screen.FILL_ID)
     page.map = ctx.init("map")
     page.map:SetStretchTexture(true)
     page.map:SetTextureColor(icon_tint)
@@ -429,6 +435,7 @@ function build(ctx)
         page.screen.y1 = screen.y
         page.screen.x2 = x2
         page.screen.y2 = y2
+        place_slot(page.jam_fill, screen.x, screen.y, screen.w, screen.h)
         for _, slot in ipairs(page.map_slots) do
             place_slot(slot, screen.x, screen.y, screen.w, screen.h)
         end
@@ -500,6 +507,7 @@ function build(ctx)
         end
         frame_level = d_promin_config.get_ui_level()
         reposition()
+        set_shown(page.jam_fill, wd_signal.get_jam() > 0)
         local map_layers = (state and state.has_map and state.layers) or NONE_LIST
         for index, slot in ipairs(page.map_slots) do
             local layer = map_layers[index]

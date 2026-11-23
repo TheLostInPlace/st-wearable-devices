@@ -4,6 +4,7 @@ ANIM_SECTION = "anim_promin_hud"
 BATTERY_MA = 0.024
 SCREEN_SHADER = "wd\\crt"
 MAP_SHADER = "wd\\crt_map"
+NAV_SHADER = "wd\\crt_nav"
 BODY_SHADER = "wd\\crt_body"
 SPRITES_TEXTURE = "wd\\ui\\promin\\sprites"
 SPRITES_LARGE_TEXTURE = "wd\\ui\\promin\\sprites_large"

@@ -6,6 +6,9 @@ local COMMS_PAGE = d_promin_config.COMMS_PAGE
 
 local TM_NODES = { "tm_h1", "tm_h2", "tm_m1", "tm_m2" }
 local SIGNAL = { x = 766, bottom = 59, bar_w = 4, pitch = 20 / 3, heights = { 4, 8, 12, 16 } }
+local NOTICE = { right = 752, middle = 51, dot_ms = 400, dots = 3 }
+local NOTICE_TEXTS = { connecting = "CONNECTING", none = "NO SIGNAL", connected = "CONNECTED" }
+local NOTICE_ROLES = { connecting = "mid", none = "warn", connected = "text" }
 local CROSS_ID = "wd_comms_icon_cross"
 local KEY = { top = 35, size = 30, gap = 6 }
 local UNREAD = { dx = 25, dy = -5, size = 8 }
@@ -74,6 +77,7 @@ local function new_layout(bar)
         emblem = px.box(get_left_x(BAR.left), get_title_y(29), 40 * title_scale, 42 * title_scale),
         signal_bars = {},
         signal_cross = px.box(get_right_x(760), get_y(37), 11 * scale, 11 * scale),
+        signal_notice = { right = px.x(get_right_x(NOTICE.right)), middle = px.y(get_y(NOTICE.middle)) },
         bat_icon = px.box(get_right_x(804), get_y(42), 32 * scale, 17 * scale),
         tm = {
             x = {},
@@ -286,17 +290,51 @@ local function apply_signal(chrome)
         return
     end
     local visible = chrome.visible
-    local lost = not chrome.signal_ok
-    for _, bar in ipairs(signal.bars) do
-        chrome.kit.set_role(bar, lost and "dim" or "text")
+    local lit = chrome.signal_bars or 0
+    for index, bar in ipairs(signal.bars) do
+        chrome.kit.set_role(bar, index <= lit and "text" or "dim")
         set_shown(bar, visible)
     end
-    set_shown(signal.cross, visible and lost)
+    set_shown(signal.cross, visible and lit == 0)
+end
+
+function get_lit_bars(strength, count)
+    if strength <= 0 then
+        return 0
+    end
+    return clamp(math.floor(strength * count + 0.5), 1, count)
 end
 
 local function read_signal(chrome)
-    chrome.signal_ok = wd_comms.is_signal_ok()
+    chrome.signal_bars = get_lit_bars(wd_signal.get_signal(), #SIGNAL.heights)
     apply_signal(chrome)
+end
+
+local function get_notice_text(kind, now)
+    local text = NOTICE_TEXTS[kind]
+    if kind == "connecting" then
+        text = text .. string.rep(".", math.floor(now / NOTICE.dot_ms) % (NOTICE.dots + 1))
+    end
+    return text
+end
+
+local function apply_notice(chrome)
+    local notice = chrome.signal and chrome.signal.notice
+    if not notice then
+        return
+    end
+    local kind = chrome.visible and wd_signal.get_notice()
+    if not kind then
+        notice.text.set_visible(false)
+        notice.shown = nil
+        return
+    end
+    local text = get_notice_text(kind, time_global())
+    if notice.shown ~= text then
+        notice.shown = text
+        notice.text.place(notice.right - notice.widths[kind], notice.top)
+        notice.text.show(text, NOTICE_ROLES[kind])
+    end
 end
 
 local function set_chrome_visible(chrome, visible)
@@ -316,6 +354,7 @@ local function set_chrome_visible(chrome, visible)
     else
         apply_signal(chrome)
     end
+    apply_notice(chrome)
 end
 
 local function update_chrome(chrome)
@@ -325,6 +364,7 @@ local function update_chrome(chrome)
     if chrome.allow_signal_refresh() then
         read_signal(chrome)
     end
+    apply_notice(chrome)
     update_header(chrome)
 end
 
@@ -358,6 +398,27 @@ local function place_box(widget, box)
     wd_screen.place_widget(widget, box[1], box[2], box[3], box[4])
 end
 
+-- each notice is anchored by its widest form so the dots grow without moving the word
+local function new_notice(kit, layout)
+    local text_h = layout.style.text_h
+    local widths, chars, max_w = {}, 0, 0
+    for kind, text in pairs(NOTICE_TEXTS) do
+        if kind == "connecting" then
+            text = text .. string.rep(".", NOTICE.dots)
+        end
+        widths[kind] = kit.measure(text, text_h)
+        chars = math.max(chars, #text)
+        max_w = math.max(max_w, widths[kind])
+    end
+    local box = layout.signal_notice
+    return {
+        text = kit.new_text({ chars = chars, width = max_w, height = text_h }),
+        widths = widths,
+        right = box.right,
+        top = box.middle - text_h / 2,
+    }
+end
+
 local function new_signal(kit, layout)
     local signal = { bars = {} }
     for index, box in ipairs(layout.signal_bars) do
@@ -366,6 +427,7 @@ local function new_signal(kit, layout)
     end
     signal.cross = kit.new_image(CROSS_ID, "warn")
     place_box(signal.cross.widget, layout.signal_cross)
+    signal.notice = new_notice(kit, layout)
     return signal
 end
 
