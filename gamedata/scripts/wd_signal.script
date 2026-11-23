@@ -12,6 +12,10 @@ local missing_smarts = {}
 local unlocked = {}
 local smarts_level = nil
 local level_smarts = {}
+local level_id = nil
+local ground_y = nil
+local squads = {}
+local squads_at = nil
 
 local function is_exempt()
     return config.EXEMPT_COMMUNITIES[get_actor_true_community()] == true
@@ -44,71 +48,158 @@ local function get_centre(area)
 end
 
 -- Full jam inside the radius, falling off to none across the edge
-local function get_jam_around(centre, area, pos)
+local function get_jam_around(centre, pos, radius, edge, full)
     local dx, dz = pos.x - centre.x, pos.z - centre.z
-    local past = math.sqrt(dx * dx + dz * dz) - area.radius
+    local past = math.sqrt(dx * dx + dz * dz) - radius
     if past <= 0 then
-        return area.jam
+        return full
     end
-    local edge = area.edge or 0
     if past >= edge then
         return 0
     end
-    return area.jam * (1 - past / edge)
+    return full * (1 - past / edge)
+end
+
+-- Whether x, z lies inside the border by even-odd crossings, and its distance to the nearest side
+local function get_border_depth(border, x, z)
+    local inside = false
+    local nearest = math.huge
+    local prev = border[#border]
+    for _, corner in ipairs(border) do
+        local ax, az, bx, bz = prev[1], prev[2], corner[1], corner[2]
+        if (bz > z) ~= (az > z) and x < ax + (z - az) * (bx - ax) / (bz - az) then
+            inside = not inside
+        end
+        local ex, ez = bx - ax, bz - az
+        local len = ex * ex + ez * ez
+        local t = len > 0 and clamp(((x - ax) * ex + (z - az) * ez) / len, 0, 1) or 0
+        local dx, dz = x - ax - t * ex, z - az - t * ez
+        nearest = math.min(nearest, dx * dx + dz * dz)
+        prev = corner
+    end
+    return inside, math.sqrt(nearest)
 end
 
 local function get_area_jam(area, pos)
+    local edge = area.edge or 0
+    if area.border then
+        local inside, depth = get_border_depth(area.border, pos.x, pos.z)
+        if not inside then
+            return 0
+        end
+        return depth >= edge and area.jam or area.jam * depth / edge
+    end
     local centre = get_centre(area)
-    return centre and get_jam_around(centre, area, pos) or 0
+    return centre and get_jam_around(centre, pos, area.radius, edge, area.jam) or 0
 end
 
+-- Smart terrains of the loaded level, and the median height of their AI nodes as the level's ground
 local function get_level_smarts()
     local level_name = level.name()
     if smarts_level ~= level_name then
         smarts_level = level_name
         level_smarts = {}
+        squads_at = nil
+        local heights = {}
         local gg = game_graph()
-        local level_id = gg:vertex(db.actor:game_vertex_id()):level_id()
+        level_id = gg:vertex(db.actor:game_vertex_id()):level_id()
         for name, smart in pairs(SIMBOARD.smarts_by_names) do
             if gg:vertex(smart.m_game_vertex_id):level_id() == level_id then
                 level_smarts[name] = smart
+                heights[#heights + 1] = level.vertex_position(smart.m_level_vertex_id).y
             end
         end
+        table.sort(heights)
+        ground_y = heights[math.ceil(#heights / 2)]
     end
     return level_smarts
 end
 
-local function is_camp_held(smart)
-    for _, info in pairs(smart.npc_info) do
-        local se_obj = info.se_obj
-        if info.stype == 0 and se_obj and se_obj:alive() and config.CAMP_COMMUNITIES[se_obj:community()] then
-            return true
-        end
-    end
-    return false
+local function is_jam_squad(squad)
+    return squad and config.JAM_COMMUNITIES[squad.player_id] and squad:npc_count() > 0
+        and game_graph():vertex(squad.m_game_vertex_id):level_id() == level_id
 end
 
-function get_jam_at(level_name, pos)
+-- Ids of jamming squads on the loaded level, refreshed every SQUAD_REFRESH seconds
+local function get_squads()
+    local now = time_global()
+    if not squads_at or now - squads_at >= config.SQUAD_REFRESH * 1000 then
+        squads_at = now
+        squads = {}
+        for id in pairs(SIMBOARD.squads) do
+            if is_jam_squad(alife_object(id)) then
+                squads[#squads + 1] = id
+            end
+        end
+    end
+    return squads
+end
+
+local function get_squad_jam(squad, pos)
+    local cfg = config.SQUAD
+    local members = squad:npc_count()
+    local strength = clamp(members / cfg.full_members, cfg.min_jam, 1)
+    local radius = math.min(cfg.radius + cfg.radius_per_member * members, cfg.max_radius)
+    local post = squad.current_action == 1 and squad.smart_id == squad.assigned_target_id and SIMBOARD.smarts[squad.smart_id]
+    local props = post and post.smrt.props
+    if props and props.base and props.base > 0 then
+        strength = 1
+        radius = radius + cfg.base_radius
+    end
+    return get_jam_around(squad.position, pos, radius, cfg.edge, strength)
+end
+
+-- Nearby squads add up softly, two half jams give 0.75
+local function get_squads_jam(pos)
+    local clear = 1
+    for _, id in ipairs(get_squads()) do
+        local squad = alife_object(id)
+        if is_jam_squad(squad) then
+            clear = clear * (1 - get_squad_jam(squad, pos))
+        end
+    end
+    return 1 - clear
+end
+
+local function get_clear_lift(clear, pos)
+    return clamp((pos.y - clear) / config.HEIGHT_EDGE + 1, 0, 1)
+end
+
+-- Share of an area or squad jam height takes away, vertex is the AI node under pos when known
+local function get_lift(level_name, pos, vertex)
+    local h = config.HEIGHT
+    local above = ground_y and pos.y - ground_y - h.hill or 0
+    if vertex and vertex < 4294967295 then
+        above = math.max(above, pos.y - level.vertex_position(vertex).y)
+    end
+    local lift = clamp((above - h.start) / (h.full - h.start), 0, 1)
+    local clear = config.CLEAR_HEIGHT[level_name]
+    return clear and math.max(lift, get_clear_lift(clear, pos)) or lift
+end
+
+-- Jam at pos on the loaded level
+function get_jam_at(level_name, pos, vertex)
     local found = get_level_jam(level_name)
     if not pos or is_exempt() then
         return found
     end
-    for _, area in ipairs(config.AREAS[level_name] or {}) do
-        found = math.max(found, get_area_jam(area, pos))
-    end
-    if level_name == level.name() then
-        for _, smart in pairs(get_level_smarts()) do
-            local camp_jam = get_jam_around(smart.position, config.CAMP, pos)
-            if camp_jam > found and is_camp_held(smart) then
-                found = camp_jam
-            end
-        end
-    end
     local clear = config.CLEAR_HEIGHT[level_name]
     if clear then
-        found = found * clamp((clear - pos.y) / config.HEIGHT_EDGE, 0, 1)
+        found = found * (1 - get_clear_lift(clear, pos))
     end
-    return found
+    if found >= 1 then
+        return found
+    end
+    local near = 0
+    for _, area in ipairs(config.AREAS[level_name] or {}) do
+        near = math.max(near, get_area_jam(area, pos))
+    end
+    get_level_smarts()
+    near = math.max(near, get_squads_jam(pos))
+    if near <= found then
+        return found
+    end
+    return math.max(found, near * (1 - get_lift(level_name, pos, vertex)))
 end
 
 local function is_cut()
@@ -123,7 +214,8 @@ function has_antenna()
 end
 
 local function sample(now)
-    jam = get_jam_at(level.name(), db.actor and db.actor:position())
+    local actor = db.actor
+    jam = get_jam_at(level.name(), actor and actor:position(), actor and actor:level_vertex_id())
     if jam > 0 and jam < 1 and has_antenna() then
         jam = math.max(jam - config.ANTENNA_CUT, 0)
     end
@@ -227,9 +319,10 @@ function get_notice()
     return nil
 end
 
--- Logs the actor's level, position, jam and nearest smart terrain, for placing areas and heights from the debug menu
+-- Logs the actor's level, position, heights, jam, nearest smart terrain and jamming squads, for placing areas from the debug menu
 function print_place()
     local pos = db.actor:position()
+    local vertex = db.actor:level_vertex_id()
     local nearest, nearest_dist = nil, nil
     for name, smart in pairs(get_level_smarts()) do
         local dist = math.sqrt((pos.x - smart.position.x) ^ 2 + (pos.z - smart.position.z) ^ 2)
@@ -237,9 +330,20 @@ function print_place()
             nearest, nearest_dist = name, dist
         end
     end
-    local text = string.format("wd_signal place level %s x %.1f y %.1f z %.1f jam %.2f nearest %s at %.1f m held %s", level.name(), pos.x,
-        pos.y, pos.z, get_jam_at(level.name(), pos), tostring(nearest), nearest_dist or -1,
-        tostring(nearest and is_camp_held(level_smarts[nearest])))
+    local squad_dist, squad_members = nil, 0
+    for _, id in ipairs(get_squads()) do
+        local squad = alife_object(id)
+        if is_jam_squad(squad) then
+            local dist = math.sqrt((pos.x - squad.position.x) ^ 2 + (pos.z - squad.position.z) ^ 2)
+            if not squad_dist or dist < squad_dist then
+                squad_dist, squad_members = dist, squad:npc_count()
+            end
+        end
+    end
+    local node_y = vertex < 4294967295 and level.vertex_position(vertex).y or pos.y
+    local text = string.format("wd_signal place level %s x %.1f y %.1f z %.1f above_node %.1f ground %.1f lift %.2f jam %.2f nearest %s at %.1f m squads %d nearest %.1f m members %d",
+        level.name(), pos.x, pos.y, pos.z, pos.y - node_y, ground_y or 0, get_lift(level.name(), pos, vertex), get_jam_at(level.name(), pos, vertex),
+        tostring(nearest), nearest_dist or -1, #squads, squad_dist or -1, squad_members)
     printf(text)
     return text
 end
@@ -271,6 +375,7 @@ function register()
             unlocked = {}
             sampled_at = nil
             smarts_level = nil
+            squads_at = nil
         end,
     })
     for _, chip in ipairs(config.CHIPS) do
