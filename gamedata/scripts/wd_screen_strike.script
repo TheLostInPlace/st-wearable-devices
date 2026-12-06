@@ -1,0 +1,217 @@
+LANE = "wd_screen_strike"
+DIR_LANE = "wd_screen_strike_dir"
+MAG_LANE = "wd_screen_strike_mag"
+MIN_BUS_VERSION = 7
+WATCH_MS = 250
+REFRACTORY = 1.5
+BOLT_TURN_COS = math.cos(math.rad(2))
+BOLT_STRENGTH = 0.75
+FLICKER_STRENGTH = 0.6
+IMPACT_AT = 47
+IMPACT_STRENGTH = 0.7
+WAVE_STRENGTH = 1.0
+OUTSIDE_FACTOR = 2
+TAIL_FLOOR = 0.3
+-- Steady interference between waves, the distance a wave starts to raise it from, and the lift a strike gives it
+FIELD_BASE = 0.5
+WAVE_REACH = 250
+STRIKE_LIFT = 0.25
+LIFT_DECAY = 2
+MAG_PER_STRIKE = 0.05
+DEGAUSS_LIFE = 2.5
+
+local OWNER = "Wearable Devices"
+local DESCRIPTION = "emission strikes on every screen, x strike start, y strength, z flicker start, w flicker strength"
+local DIR_DESCRIPTION = "emission strikes, xyz world direction to the source or zero without a side, w degauss start"
+local MAG_DESCRIPTION = "emission strikes, xyz view direction the screen's magnetisation centres on, w magnetisation"
+local NORTH = vector():set(0, 0, 1)
+local token, dir_token, mag_token = nil, nil, nil
+local watching, surge_seen = false, false
+local fade, tail_left = 1, nil
+local sun_ref, sun_last, flashing = nil, vector(), false
+local last_full = -100
+local strike_start, strike_k, flicker_start, flicker_k = 0, 0, 0, 0
+local strike_dir, degauss_at = vector(), 0
+local mag, mag_dir = 0, vector()
+local proximity, lift, lift_at = 0, 0, 0
+local surge_time = nil
+local wave_z = {}
+
+local function surge_on()
+    return surge_manager.is_loaded() and surge_manager.is_started() == true
+end
+
+local function exposure()
+    return GetEvent("current_safe_cover") and 1 or OUTSIDE_FACTOR
+end
+
+local function publish()
+    shader_bus.set(token, strike_start, strike_k, flicker_start, flicker_k)
+end
+
+local function publish_dir()
+    shader_bus.set(dir_token, strike_dir.x, strike_dir.y, strike_dir.z, degauss_at)
+end
+
+local function publish_mag()
+    shader_bus.set(mag_token, mag_dir.x, mag_dir.y, mag_dir.z, mag)
+end
+
+-- The stain keeps the direction the strike came from as the camera saw it, so it stays put on the glass
+local function magnetise(k, dir)
+    local add = math.min(MAG_PER_STRIKE * k, 1 - mag)
+    if add <= 0 then
+        return
+    end
+    local v = vector()
+    if dir then
+        local d = device()
+        v:set(dir:dotproduct(d.cam_right), dir:dotproduct(d.cam_top), dir:dotproduct(d.cam_dir))
+    end
+    local w = add / (mag + add)
+    mag_dir:set(mag_dir.x + (v.x - mag_dir.x) * w, mag_dir.y + (v.y - mag_dir.y) * w, mag_dir.z + (v.z - mag_dir.z) * w)
+    mag = mag + add
+    publish_mag()
+end
+
+function strike(strength, dir, forced)
+    local now = time_global() / 1000
+    local k = strength * fade * exposure()
+    lift = STRIKE_LIFT * strength + lift * math.exp((lift_at - now) / LIFT_DECAY)
+    lift_at = now
+    if forced or now - last_full >= REFRACTORY then
+        last_full = now
+        strike_start, strike_k = now, k
+        strike_dir:set(dir or vector())
+        publish_dir()
+        magnetise(k, dir)
+    else
+        flicker_start, flicker_k = now, k * FLICKER_STRENGTH
+    end
+    publish()
+end
+
+-- Steady interference for the emission, it peaks as each wave passes and runs doubled outside cover
+function get_field()
+    if not watching then
+        return 0
+    end
+    local now = time_global() / 1000
+    local field = math.min(1, FIELD_BASE + (1 - FIELD_BASE) * proximity + lift * math.exp((lift_at - now) / LIFT_DECAY))
+    return field * fade * exposure()
+end
+
+-- The engine points sun_dir at the bolt for the length of its flash
+local function watch_bolts()
+    if not watching then
+        return
+    end
+    local dir = weather.get_value_vector("sun_dir")
+    if not sun_ref then
+        sun_ref = vector():set(dir)
+        sun_last:set(dir)
+        return
+    end
+    if dir:dotproduct(sun_ref) < BOLT_TURN_COS then
+        if not flashing or dir:dotproduct(sun_last) < BOLT_TURN_COS then
+            strike(BOLT_STRENGTH, vector():set(dir):invert())
+        end
+        flashing = true
+    else
+        flashing = false
+        sun_ref:set(dir)
+    end
+    sun_last:set(dir)
+end
+
+local function watch_impact()
+    local now = GetEvent("surge", "time")
+    if type(now) ~= "number" then
+        return
+    end
+    if surge_time and surge_time < IMPACT_AT and now >= IMPACT_AT then
+        strike(IMPACT_STRENGTH, nil, true)
+    end
+    surge_time = now
+end
+
+local function watch_waves()
+    local manager = surge_manager.get_surge_manager()
+    local waves = manager and manager.blowout_waves
+    proximity = 0
+    if not (waves and db.actor) then
+        return
+    end
+    local actor_z = db.actor:position().z
+    for id, wave in pairs(waves) do
+        local effect = wave.effect
+        if effect and effect:playing() then
+            local z = effect:last_position().z
+            local before = wave_z[id]
+            if before and before >= actor_z and z < actor_z then
+                strike(WAVE_STRENGTH, NORTH, true)
+            end
+            wave_z[id] = z
+            proximity = math.max(proximity, clamp(1 - math.abs(actor_z - z) / WAVE_REACH, 0, 1))
+        end
+    end
+end
+
+-- Once the emission is over the screen degausses and the stains ring out
+local function watch_degauss()
+    if mag <= 0 then
+        return
+    end
+    local now = time_global() / 1000
+    if degauss_at < last_full then
+        degauss_at = now
+        publish_dir()
+    elseif now - degauss_at > DEGAUSS_LIFE then
+        mag = 0
+        mag_dir:set(0, 0, 0)
+        publish_mag()
+    end
+end
+
+local function watch()
+    if surge_on() then
+        surge_seen, fade, tail_left = true, 1, nil
+        watch_impact()
+        watch_waves()
+    else
+        surge_time = nil
+        wave_z = {}
+        proximity = 0
+        if surge_seen and level.is_wfx_playing() then
+            local left = level.get_wfx_time()
+            tail_left = tail_left or left
+            fade = TAIL_FLOOR + (1 - TAIL_FLOOR) * clamp(left / math.max(tail_left, 1), 0, 1)
+        else
+            surge_seen = false
+        end
+    end
+    watching = surge_seen
+    if not watching then
+        sun_ref, flashing = nil, false
+        watch_degauss()
+    end
+end
+
+function register()
+    if not (shader_bus and shader_bus.version() >= MIN_BUS_VERSION) then
+        return
+    end
+    token = shader_bus.register(LANE, OWNER, DESCRIPTION)
+    dir_token = shader_bus.register(DIR_LANE, OWNER, DIR_DESCRIPTION)
+    mag_token = shader_bus.register(MAG_LANE, OWNER, MAG_DESCRIPTION)
+    if not (token and dir_token and mag_token) then
+        return
+    end
+    publish()
+    publish_dir()
+    publish_mag()
+    wd_core.register({
+        id = "wd_screen_strike",
+        callbacks = { actor_on_update = { watch_bolts, { watch, interval = WATCH_MS } } },
+    })
+end

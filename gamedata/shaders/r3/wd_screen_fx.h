@@ -6,7 +6,19 @@
 
 // x emission, y navigation jam, z psy health lost, w psi storm, written by wd_screen_fx.script
 uniform float4	bus_wd_screen_interference;
+// x strike start, y strength, z flicker start, w flicker strength, written by wd_screen_strike.script
+uniform float4	bus_wd_screen_strike;
+// xyz world direction to the strike or zero without a side, w degauss start
+uniform float4	bus_wd_screen_strike_dir;
+// xyz view direction the magnetisation centres on, w magnetisation
+uniform float4	bus_wd_screen_strike_mag;
 uniform float4	bus_engine_sun_los;
+
+#ifdef PANEL_SIZE
+#define WD_PANEL_SIZE	PANEL_SIZE
+#else
+#define WD_PANEL_SIZE	float2( 1.0, 1.0 )
+#endif
 
 #define WD_GLARE_F0		0.04
 #define WD_GLARE_HAZE	0.05
@@ -23,6 +35,10 @@ uniform float4	bus_engine_sun_los;
 #define WD_PSY_RING_WAVES	38.0
 #define WD_PSY_RING_PACKET	7.0
 #define WD_STORM_PULSE_LIFE	3.2
+#define WD_STRIKE_LIFE		4.0
+#define WD_FLICKER_LIFE		0.5
+#define WD_SWIRL_WOBBLE		43.982297
+#define WD_DEGAUSS_LIFE		2.5
 
 float wd_rand ( uint v )
 {
@@ -56,8 +72,97 @@ float3 apply_jam ( float3 rgb, float jam, float2 norm, float2 grid, bool roll )
 	return max( 0.0, rgb * (1.0 - dim) + noise * strength + front );
 }
 
-// Colour snow, diagonal sync loss bars, a fast hum bar, torn rows, arc flashes and a brownout flicker
-float3 apply_emission ( float3 rgb, float level, float2 norm, float2 grid, bool roll )
+float3 wd_hue ( float h )
+{
+	h		= frac( h ) * 6.0;
+	return saturate( float3( abs( h - 3.0 ) - 1.0, 2.0 - abs( h - 2.0 ), 2.0 - abs( h - 4.0 ) ) );
+}
+
+// A strike blacks the screen out for a moment, then it comes back with a static surge, an overshoot and a warm afterglow
+// k is the strike strength, a flicker is a static burst with a faint cold tint and no blackout
+void get_strike_dip ( float s, float k, float f, float fk, out float dip, out float gain, out float3 glow )
+{
+	dip		= 1.0;
+	gain		= 1.0;
+	glow		= 0.0;
+	[branch] if ( k > 0.0 && s >= 0.0 && s < WD_STRIKE_LIFE )
+	{
+		float a		= s - (0.03 + 0.07 * k);
+		[flatten] if ( a < 0.0 )
+		{
+			dip	= 0.04;
+			gain	= 1.5 + 1.5 * k;
+		}
+		else
+		{
+			dip	= 0.04 + 0.96 * (1.0 - exp( -a / (0.08 + 0.08 * k) )) + 0.07 * k * exp( -pow( (a - 0.3) / 0.12, 2.0 ) );
+			gain	= 1.0 + 1.5 * k * exp( -a / 0.2 );
+			glow	= 0.08 * k * exp( -a / 0.3 ) * float3( 1.0, 0.8, 0.55 );
+		}
+	}
+	[branch] if ( fk > 0.0 && f >= 0.0 && f < WD_FLICKER_LIFE )
+	{
+		float burst	= fk * exp( -f / 0.08 );
+		dip		*= 1.0 - 0.12 * burst;
+		gain		+= 1.5 * burst;
+		glow		+= 0.06 * burst * float3( 0.75, 0.85, 1.0 );
+	}
+}
+
+// The screen edge that faces a view space direction, the centre without a side or facing the glass head on
+float2 get_view_origin ( float3 d )
+{
+	float3 across	= normalize( mul( m_WV, float4( 1.0, 0.0, 0.0, 0.0 ) ).xyz );
+	float3 up	= normalize( mul( m_WV, float4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
+	float2 side	= float2( dot( d, across ), dot( d, up ) );
+	float2 n	= side / WD_PANEL_SIZE;
+	float edge	= max( max( abs( n.x ), abs( n.y ) ), 1e-5 );
+	return 0.5 + 0.6 * (n / edge) * smoothstep( 0.1, 0.6, length( side ) );
+}
+
+float2 get_strike_origin ( float4 dir )
+{
+	return get_view_origin( mul( m_V, float4( dir.xyz, 0.0 ) ) );
+}
+
+// A rainbow degauss blotch from the struck edge that rings down at 7 Hz, and a rolling hum bar
+float3 apply_degauss ( float3 rgb, float s, float k, float2 norm, float4 dir )
+{
+	float a		= s - (0.03 + 0.07 * k);
+	[branch] if ( k > 0.0 && a >= 0.0 && s < WD_STRIKE_LIFE )
+	{
+		float2 du	= (norm - get_strike_origin( dir )) * float2( WD_PANEL_SIZE.x / WD_PANEL_SIZE.y, 1.0 );
+		float d		= length( du );
+		float coil	= exp( -a / (0.35 + 0.35 * k) );
+		float wob	= sin( a * WD_SWIRL_WOBBLE ) * coil;
+		float blot	= exp( -pow( d / (0.35 + 0.6 * k + 0.4 * a), 2.0 ) ) * coil;
+		float3 tint	= wd_hue( atan2( du.y, du.x ) / 6.2831853 + d * 2.2 + 0.18 * wob ) * 1.7;
+		rgb		= lerp( rgb, rgb * tint, saturate( 0.65 * k * blot * (0.75 + 0.25 * wob) ) );
+		float phase	= frac( norm.y - a * 5.0 ) - 0.5;
+		rgb		*= 1.0 - 0.35 * k * coil * exp( -phase * phase * 40.0 );
+	}
+	return rgb;
+}
+
+// Strikes magnetise the shadow mask, purity stains spread around where they landed until a degauss rings them out
+float3 apply_magnetism ( float3 rgb, float2 norm, float4 mag, float start )
+{
+	float s		= timers.x - start;
+	float ringing	= s >= 0.0 && s < WD_DEGAUSS_LIFE ? 1.0 : 0.0;
+	float settle	= lerp( 1.0, exp( -s / 0.6 ), ringing );
+	float burst	= ringing * exp( -s / 0.4 );
+	float wob	= ringing * sin( s * WD_SWIRL_WOBBLE ) * exp( -s / 0.6 );
+	float2 du	= (norm - get_view_origin( mag.xyz )) * float2( WD_PANEL_SIZE.x / WD_PANEL_SIZE.y, 1.0 );
+	float d		= length( du );
+	float purity	= sin( norm.x * 5.1 + norm.y * 2.3 ) * sin( norm.y * 4.7 - norm.x * 1.9 );
+	float blot	= exp( -pow( d / 0.55, 2.0 ) );
+	float3 tint	= wd_hue( atan2( du.y, du.x ) / 6.2831853 + d * 1.6 + 0.25 * purity + 0.35 * wob ) * 1.7;
+	float weight	= saturate( mag.w * (0.55 * blot + 0.1 + 0.1 * purity + 0.6 * burst) ) * settle;
+	return lerp( rgb, rgb * tint, weight );
+}
+
+// Colour snow, diagonal sync loss bars, a fast hum bar, torn rows and a brownout flicker, with the strike dip on top
+float3 apply_emission ( float3 rgb, float level, float dip, float gain, float3 glow, float2 norm, float2 grid, bool roll )
 {
 	uint2 cell	= (uint2)( floor( grid ) + 8192.0 );
 	uint row	= wd_hash( cell.y ^ wd_hash( (uint)( timers.x * 30.0 ) ) );
@@ -67,13 +172,12 @@ float3 apply_emission ( float3 rgb, float level, float2 norm, float2 grid, bool 
 		float bar	= exp( -phase * phase * 60.0 );
 		float tear	= (row >> 16u) / 65535.0 > 1.0 - 0.08 * level ? 0.35 : 1.0;
 		float sync	= smoothstep( 0.18, 0.0, frac( norm.x * 0.8 + norm.y * 6.0 - timers.x * 3.1 ) );
-		rgb		*= (1.0 - 0.45 * level * bar) * lerp( 1.0, tear, level ) * (1.0 - 0.6 * level * sync);
+		rgb		*= saturate( 1.0 - 0.45 * level * bar ) * lerp( 1.0, tear, saturate( level ) ) * saturate( 1.0 - 0.6 * level * sync );
 	}
-	rgb		*= 1.0 - 0.25 * level * (0.5 + 0.5 * sin( timers.x * 7.3 ));
+	rgb		*= (1.0 - 0.25 * level * (0.5 + 0.5 * sin( timers.x * 7.3 ))) * dip;
 	float3 snow	= float3( wd_rand( cell.x ^ row ), wd_rand( cell.x ^ row ^ 0x68e3u ), wd_rand( cell.x ^ row ^ 0xb529u ) ) - 0.5;
-	rgb		+= snow * 0.45 * level;
-	float flash	= wd_rand( (uint)( timers.x * 12.0 ) ^ 0x9e37u ) > 1.0 - 0.12 * level ? 0.7 : 0.0;
-	return max( 0.0, lerp( rgb, float3( 0.75, 0.85, 1.0 ), flash ) );
+	rgb		+= snow * 0.45 * (level + 0.8 * (gain - 1.0)) + glow;
+	return max( 0.0, rgb );
 }
 
 float get_ring_distance ( float2 norm, uint seed )
@@ -172,8 +276,18 @@ float3 apply_screen_fx ( float3 rgb, float2 norm, float2 grid, float2 panel, boo
 	[branch] if ( fx.y > 0.0 )
 		rgb		= apply_jam( rgb, fx.y, norm, grid, roll );
 #endif
-	[branch] if ( fx.x > 0.0 )
-		rgb		= apply_emission( rgb, fx.x, norm, grid, roll );
+	float4 hit	= bus_wd_screen_strike;
+	float dip, gain;
+	float3 glow;
+	get_strike_dip( timers.x - hit.x, hit.y, timers.x - hit.z, hit.w, dip, gain, glow );
+	[branch] if ( fx.x > 0.0 || gain > 1.0 )
+		rgb		= apply_emission( rgb, fx.x, dip, gain, glow, norm, grid, roll );
+	[branch] if ( roll )
+	{
+		rgb		= apply_degauss( rgb, timers.x - hit.x, hit.y, norm, bus_wd_screen_strike_dir );
+		[branch] if ( bus_wd_screen_strike_mag.w > 0.0 )
+			rgb	= apply_magnetism( rgb, norm, bus_wd_screen_strike_mag, bus_wd_screen_strike_dir.w );
+	}
 	[branch] if ( fx.z > 0.0 )
 		rgb		= apply_psy( rgb, fx.z, norm, grid, roll );
 	[branch] if ( fx.w > 0.0 )

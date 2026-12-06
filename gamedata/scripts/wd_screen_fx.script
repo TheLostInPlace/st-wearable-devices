@@ -5,7 +5,7 @@ UPDATE_MS = 100
 RAMP_PER_SECOND = 0.5
 
 local OWNER = "Wearable Devices"
-local DESCRIPTION = "device screen interference, x emission, z psy health lost and w psi storm on every screen, y jam in the navigation box"
+local DESCRIPTION = "device screen interference, x emission field up to 2, z psy health lost and w psi storm on every screen, y jam in the navigation box"
 
 local token = nil
 local emission, storm = 0, 0
@@ -30,7 +30,7 @@ end
 
 local function update()
     local glitch = get_glitch()
-    emission = glitch > 0 and glitch or approach(emission, is_on(surge_manager) and 1 or 0)
+    emission = glitch > 0 and glitch or approach(emission, wd_screen_strike.get_field())
     storm = approach(storm, is_on(psi_storm_manager) and 1 or 0)
     local psy = clamp(1 - wd_vitals.get_psy(), 0, 1)
     local jam = wd_signal.get_jam() * wd_signal_config.STATIC_AT_FULL_JAM
