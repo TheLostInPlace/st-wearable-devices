@@ -1,6 +1,7 @@
 LANE = "wd_screen_strike"
 DIR_LANE = "wd_screen_strike_dir"
 MAG_LANE = "wd_screen_strike_mag"
+BROWNOUT_LANE = "wd_screen_brownout"
 MIN_BUS_VERSION = 7
 WATCH_MS = 250
 BOLT_TURN_COS = math.cos(math.rad(2))
@@ -14,8 +15,9 @@ local OWNER = "Wearable Devices"
 local DESCRIPTION = "emission strikes on every screen, x strike start, y strength, z flicker start, w flicker strength"
 local DIR_DESCRIPTION = "emission strikes, xyz world direction to the source or zero without a side, w degauss start"
 local MAG_DESCRIPTION = "emission strikes, xyz view direction the screen's magnetisation centres on, w magnetisation"
+local BROWNOUT_DESCRIPTION = "emission wave hits that brown the device out, x start, y strength"
 local NORTH = vector():set(0, 0, 1)
-local token, dir_token, mag_token = nil, nil, nil
+local token, dir_token, mag_token, brownout_token = nil, nil, nil, nil
 local watching, surge_seen = false, false
 local fade, tail_left = 1, nil
 local sun_ref, sun_last, flashing = nil, vector(), false
@@ -23,6 +25,7 @@ local last_full = -100
 local strike_start, strike_k, flicker_start, flicker_k = 0, 0, 0, 0
 local strike_dir, degauss_at = vector(), 0
 local mag, mag_dir = 0, vector()
+local brownout_start, brownout_k = 0, 0
 local proximity, lift, lift_at = 0, 0, 0
 local surge_time = nil
 local wave_z = {}
@@ -47,6 +50,10 @@ local function publish_mag()
     shader_bus.set(mag_token, mag_dir.x, mag_dir.y, mag_dir.z, mag)
 end
 
+local function publish_brownout()
+    shader_bus.set(brownout_token, brownout_start, brownout_k, 0, 0)
+end
+
 -- The stain keeps the direction the strike came from as the camera saw it, so it stays put on the glass
 local function magnetise(k, dir)
     local add = math.min(config.STRIKE_MAGNETISE * k, 1 - mag)
@@ -64,16 +71,22 @@ local function magnetise(k, dir)
     publish_mag()
 end
 
-function strike(strength, dir, forced)
+-- A brownout takes the device down in place of the blackout and swirl
+function strike(strength, dir, forced, brownout)
     local now = time_global() / 1000
     local k = strength * fade * exposure()
     lift = config.STRIKE_LIFT * strength + lift * math.exp((lift_at - now) / config.STRIKE_LIFT_DECAY)
     lift_at = now
     if forced or now - last_full >= config.STRIKE_REFRACTORY then
         last_full = now
-        strike_start, strike_k = now, k
-        strike_dir:set(dir or vector())
-        publish_dir()
+        if brownout then
+            brownout_start, brownout_k = now, k
+            publish_brownout()
+        else
+            strike_start, strike_k = now, k
+            strike_dir:set(dir or vector())
+            publish_dir()
+        end
         magnetise(k, dir)
     else
         flicker_start, flicker_k = now, k * config.STRIKE_FLICKER
@@ -140,7 +153,7 @@ local function watch_waves()
             local z = effect:last_position().z
             local before = wave_z[id]
             if before and before >= actor_z and z < actor_z then
-                strike(config.STRIKE_WAVE, NORTH, true)
+                strike(config.STRIKE_WAVE, NORTH, true, true)
             end
             wave_z[id] = z
             proximity = math.max(proximity, clamp(1 - math.abs(actor_z - z) / config.EMISSION_WAVE_REACH, 0, 1))
@@ -196,12 +209,14 @@ function register()
     token = shader_bus.register(LANE, OWNER, DESCRIPTION)
     dir_token = shader_bus.register(DIR_LANE, OWNER, DIR_DESCRIPTION)
     mag_token = shader_bus.register(MAG_LANE, OWNER, MAG_DESCRIPTION)
-    if not (token and dir_token and mag_token) then
+    brownout_token = shader_bus.register(BROWNOUT_LANE, OWNER, BROWNOUT_DESCRIPTION)
+    if not (token and dir_token and mag_token and brownout_token) then
         return
     end
     publish()
     publish_dir()
     publish_mag()
+    publish_brownout()
     wd_core.register({
         id = "wd_screen_strike",
         callbacks = { actor_on_update = { watch_bolts, { watch, interval = WATCH_MS } } },

@@ -1,5 +1,5 @@
 function normal		(shader, t_base, t_second, t_detail)
-	shader:begin	("wd_crt","wd_crt")
+	shader:begin	("wd_crt_promin","wd_crt")
 			: fog		(false)
 			: zb 		(true,false)
 			: blend		(true,blend.srcalpha,blend.invsrcalpha)

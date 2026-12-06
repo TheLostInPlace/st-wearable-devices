@@ -119,6 +119,10 @@ float4 	main ( ui_vert_out I )	: SV_Target
 	float2 raw	= (I.panel - PANEL_ORIGIN) / PANEL_SIZE;
 	float2 norm	= saturate( raw );
 	float2 grid	= I.metric / CRT_PITCH;
+#if defined(SHADER_BUS) && SHADER_BUS >= 7
+	float2 unit	= float2( length( mul( (float3x3)m_W, float3( 1, 0, 0 ) ) ), length( mul( (float3x3)m_W, float3( 0, 1, 0 ) ) ) );
+	clip_brownout_overscan( (I.metric / unit - PANEL_ORIGIN) / PANEL_SIZE, raw );
+#endif
 #ifdef WD_ARC_FIELD
 	float4 r	= wd_field_sample( I, raw, norm, grid );
 	r		= wd_psy_ghost( I, r, ddx( raw ), ddy( raw ), ddx( I.tc0 ), ddy( I.tc0 ) );

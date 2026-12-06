@@ -1,5 +1,9 @@
 #include "common.h"
 #include "wd_arc_field.h"
+#if defined(PANEL_SIZE) && defined(SHADER_BUS) && SHADER_BUS >= 7
+#include "wd_brownout.h"
+#define WD_CRT_COLLAPSE
+#endif
 
 struct	ui_vert_in
 {
@@ -31,9 +35,12 @@ ui_vert_out main (ui_vert_in v)
 
 	O.tc0		= v.uv;
 	O.panel		= v.P.xy;
-	O.metric	= v.P.xy * float2( length( mul( (float3x3)m_W, float3( 1, 0, 0 ) ) ), length( mul( (float3x3)m_W, float3( 0, 1, 0 ) ) ) );
 	O.c			= v.color.bgra;
 	O.P			= v.P;
+#ifdef WD_CRT_COLLAPSE
+	O.P.xy		= get_brownout_position( v.P.xy, PANEL_ORIGIN + 0.5 * PANEL_SIZE, PANEL_SIZE );
+#endif
+	O.metric	= O.P.xy * float2( length( mul( (float3x3)m_W, float3( 1, 0, 0 ) ) ), length( mul( (float3x3)m_W, float3( 0, 1, 0 ) ) ) );
 	O.P.w		= 1;
 	O.P			= mul( m_WVP, O.P );
 	O.cpos		= O.P;

@@ -98,6 +98,7 @@ EMISSION_TAIL_FLOOR = 0.3
 -- A real bolt, the surge's impact and each passing wave
 STRIKE_BOLT = 0.75
 STRIKE_IMPACT = 0.7
+-- A wave browns the device out instead, dark for 0.4 s plus 0.35 s per unit of strength
 STRIKE_WAVE = 1
 -- Seconds after a full strike before the next can black the screen out, strikes in between only flicker at this share
 STRIKE_REFRACTORY = 1.5

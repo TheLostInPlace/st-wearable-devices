@@ -3,6 +3,7 @@
 
 #if defined(SHADER_BUS) && SHADER_BUS >= 7
 #include "wd_hash.h"
+#include "wd_brownout.h"
 
 // x emission, y navigation jam, z psy health lost, written by wd_screen_fx.script
 uniform float4	bus_wd_screen_interference;
@@ -35,6 +36,8 @@ uniform float4	bus_engine_sun_los;
 #define WD_FLICKER_LIFE		0.5
 #define WD_SWIRL_WOBBLE		43.982297
 #define WD_DEGAUSS_LIFE		2.5
+#define WD_BROWNOUT_PEAK	3.0
+#define WD_BROWNOUT_TEAR	0.2
 
 float wd_rand ( uint v )
 {
@@ -157,6 +160,47 @@ float3 apply_magnetism ( float3 rgb, float2 norm, float4 mag, float start )
 	return lerp( rgb, rgb * tint, weight );
 }
 
+// A wave hit browns the device out like a tube losing its supply, a short surge, the scan collapsing to a dot that fades,
+// one failed restart, then the deflection ringing back out over stale memory in blocks the redraw wipes from the top
+float3 apply_brownout ( float3 rgb, float s, float k, float seed, float2 norm, float2 grid )
+{
+	float dark_end	= get_brownout_dark( k );
+	float boot_end	= dark_end + WD_BROWNOUT_BOOT;
+	uint key	= wd_hash( asuint( seed ) );
+	uint2 cell	= (uint2)( floor( grid ) + 8192.0 );
+	float2 raster	= get_brownout_raster( s, k );
+	// the beam's energy packs into a smaller raster, up to what the phosphor can show
+	float gain	= min( WD_BROWNOUT_PEAK, rsqrt( max( raster.x * raster.y, 1e-4 ) ) );
+	float3 o;
+	if ( s < WD_BROWNOUT_FLASH )
+	{
+		o		= rgb * 1.8 + 0.08 * wd_rand( cell.x ^ wd_hash( cell.y ^ key ) );
+	}
+	else if ( s < dark_end )
+	{
+		float u		= s - WD_BROWNOUT_FLASH;
+		float glow	= u < 2.0 * WD_BROWNOUT_FOLD ? 1.0 : exp( -(u - 2.0 * WD_BROWNOUT_FOLD) / WD_BROWNOUT_GLOW );
+		glow		= is_brownout_retry( s, k ) ? 0.5 : glow;
+		o		= (rgb + 0.4 * (1.0 - raster.y)) * gain * glow;
+	}
+	else
+	{
+		float2 tile	= floor( norm * float2( 12.0, 9.0 ) );
+		uint t		= wd_hash( (uint)( tile.x + 32.0 * tile.y ) ^ key );
+		float3 ink	= float3( t & 1u, (t >> 1u) & 1u, (t >> 2u) & 1u ) * ((t & 8u) ? 0.8 : 0.4);
+		uint kind	= (t >> 4u) & 3u;
+		float bits	= wd_rand( cell.x ^ wd_hash( cell.y ^ t ) );
+		float3 junk	= kind == 0u ? ink : kind == 1u ? ink * (float)( (cell.x >> 1u) & 1u ) : kind == 2u ? ink * step( 0.5, bits ) : float3( 0.0, 0.0, 0.0 );
+		o		= (norm.y < (s - boot_end) / WD_BROWNOUT_REDRAW ? rgb : junk) * gain;
+	}
+	// each row's ends tear in and out while the sync is lost
+	uint row	= wd_hash( (uint)( norm.y * 48.0 ) ^ wd_hash( (uint)( timers.x * 60.0 ) ^ key ) );
+	float tear	= WD_BROWNOUT_TEAR * get_brownout_unrest( s, k );
+	float left	= tear * (row & 65535u) / 65535.0;
+	float right	= tear * (row >> 16u) / 65535.0;
+	return norm.x < left || norm.x > 1.0 - right ? 0.0 : o;
+}
+
 // Colour snow, diagonal sync loss bars, a fast hum bar, torn rows and a brownout flicker, with the strike dip on top
 float3 apply_emission ( float3 rgb, float level, float dip, float gain, float3 glow, float2 norm, float2 grid, bool roll )
 {
@@ -241,6 +285,10 @@ float3 apply_screen_fx ( float3 rgb, float2 norm, float2 grid, float2 panel, boo
 	}
 	[branch] if ( fx.z > 0.0 )
 		rgb		= apply_psy( rgb, fx.z, grid );
+	float4 down	= bus_wd_screen_brownout;
+	float since	= timers.x - down.x;
+	[branch] if ( down.y > 0.0 && since >= 0.0 && since < get_brownout_end( down.y ) )
+		rgb		= apply_brownout( rgb, since, down.y, down.x, norm, grid );
 	[branch] if ( bus_engine_sun_los.x > 0.5 )
 		rgb		+= get_sun_glare( panel );
 	return rgb;
