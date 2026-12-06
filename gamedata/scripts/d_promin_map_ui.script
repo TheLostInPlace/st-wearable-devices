@@ -540,7 +540,7 @@ function build(ctx)
         end
         frame_level = d_promin_config.get_ui_level()
         reposition()
-        set_shown(page.jam_fill, wd_signal.get_jam() > 0)
+        set_shown(page.jam_fill, wd_signal.get_screen_jam() > 0)
         local map_layers = (state and state.has_map and state.layers) or NONE_LIST
         for index, slot in ipairs(page.map_slots) do
             local layer = map_layers[index]

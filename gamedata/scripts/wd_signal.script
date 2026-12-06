@@ -3,6 +3,7 @@ local SAVE_KEY = "wd_signal"
 
 local signal = 1
 local jam = 0
+local antenna = false
 local wander = 0
 local sampled_at = nil
 local sampled_level = nil
@@ -216,7 +217,8 @@ end
 local function sample(now)
     local actor = db.actor
     jam = get_jam_at(level.name(), actor and actor:position(), actor and actor:level_vertex_id())
-    if jam > 0 and jam < 1 and has_antenna() then
+    antenna = has_antenna()
+    if jam > 0 and jam < 1 and antenna then
         jam = math.max(jam - config.ANTENNA_CUT, 0)
     end
     if is_cut() or jam >= 1 then
@@ -255,9 +257,15 @@ function get_jam()
     return jam
 end
 
+-- Jam the screens show as static and fix drift, none with the connector module
+function get_screen_jam()
+    update()
+    return antenna and 0 or jam
+end
+
 -- Position fix error in metres, a slow wander that grows with the jam
 function get_fix_error()
-    local reach = get_jam() * config.FIX_ERROR
+    local reach = get_screen_jam() * config.FIX_ERROR
     if reach <= 0 then
         return 0, 0
     end

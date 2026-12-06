@@ -49,7 +49,7 @@ CLEAR_HEIGHT = {
 }
 HEIGHT_EDGE = 5
 
--- A worn and powered Promin with the connector module cuts any jam under 1 by this much
+-- A worn and powered Promin with the connector module cuts any jam under 1 by this much and shows no jam static or fix drift
 ANTENNA_CUT = 0.4
 
 -- Map data chips, each unlocks one jammed level's map for the rest of the save

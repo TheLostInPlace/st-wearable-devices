@@ -41,7 +41,7 @@ local function update()
     local glitch = get_glitch()
     emission = glitch > 0 and glitch or approach(emission, wd_screen_strike.get_field())
     local psy = clamp(1 - wd_vitals.get_psy(), 0, 1)
-    local jam = wd_signal.get_jam() * config.STATIC_AT_FULL_JAM
+    local jam = wd_signal.get_screen_jam() * config.STATIC_AT_FULL_JAM
     if emission == published_emission and jam == published_jam and psy == published_psy then
         return
     end
