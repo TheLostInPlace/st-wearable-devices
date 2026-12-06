@@ -134,6 +134,18 @@
 	<string id="st_promin_module_conn_descr">
 		<text>Antenna and signal amplifier for the Promin. Cuts interference in jammed areas, so the device keeps comms and maps where an unaided one loses them. Has no effect where the jamming is total.\nCan only be installed into upgraded Promin</text>
 	</string>
+	<string id="st_promin_module_conn_2">
+		<text>Promin Connector Module Mk2</text>
+	</string>
+	<string id="st_promin_module_conn_2_descr">
+		<text>Connector module rebuilt around a Monolith jammer core. It reads the jammers' own carrier and filters it out, so the Promin keeps its signal, maps and position fix through the Monolith jamming in the north. Lab shielding and the station still block it.\nCan only be installed into upgraded Promin</text>
+	</string>
+	<string id="st_wd_monolith_jammer_core">
+		<text>Monolith Jammer Core</text>
+	</string>
+	<string id="st_wd_monolith_jammer_core_descr">
+		<text>Signal core pulled from the Monolith jammer array under the radar. With the right tools it can be built into a Promin connector module that tunes out the jamming it was made for.</text>
+	</string>
 	<string id="st_promin_module_side">
 		<text>Promin Environmental Module</text>
 	</string>

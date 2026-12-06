@@ -52,6 +52,18 @@ HEIGHT_EDGE = 5
 -- A worn and powered Promin with the connector module cuts any jam under 1 by this much and shows no jam static or fix drift
 ANTENNA_CUT = 0.4
 
+-- The level 2 connector module, built from a Monolith jammer core, clears all jam except on these levels
+-- and the underground levels that never get news
+ANTENNA_2_KEEPS = {
+    l10u_bunker = true,
+    l12_stancia = true,
+    l12_stancia_2 = true,
+    l12u_sarcofag = true,
+    l12u_control_monolith = true,
+    l13_generators = true,
+    l13u_warlab = true,
+}
+
 -- Map data chips, each unlocks one jammed level's map for the rest of the save
 CHIPS = {
     { section = "wd_map_chip_x16", level = "l08u_brainlab" },

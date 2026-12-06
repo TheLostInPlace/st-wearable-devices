@@ -20,12 +20,28 @@ local ground_y = nil
 local squads = {}
 local squads_at = nil
 
+-- Monolith jammer core by the Brain Scorcher controls, built into the level 2 connector module
+local core_placer = wd_world_spawn.new_placer({
+    save_key = "wd_signal_spawned",
+    spawns = {
+        { key = "jammer_core_bunker", section = "wd_monolith_jammer_core", level = "l10u_bunker", x = 4.0, y = -19.2, z = 25.0 },
+    },
+    is_ready = function(entry)
+        return ini_sys:section_exist(entry.section)
+    end,
+    create = wd_world_spawn.create_item,
+})
+
 local function is_exempt()
     return config.EXEMPT_COMMUNITIES[get_actor_true_community()] == true
 end
 
+local function is_news_blocked(level_name)
+    return dynamic_news_helper and dynamic_news_helper.IsInvalidMap and dynamic_news_helper.IsInvalidMap(level_name) or false
+end
+
 function get_level_jam(level_name)
-    local stock = dynamic_news_helper and dynamic_news_helper.IsInvalidMap and dynamic_news_helper.IsInvalidMap(level_name) and 1 or 0
+    local stock = is_news_blocked(level_name) and 1 or 0
     if is_exempt() then
         return stock
     end
@@ -212,15 +228,25 @@ local function is_cut()
     return xr_conditions and xr_conditions.surge_started and xr_conditions.surge_started()
 end
 
-function has_antenna()
-    return d_promin.is_bay_active("conn") and d_promin.is_module_installed("conn") and d_promin.is_powered()
+function get_antenna_level()
+    if not (d_promin.is_bay_active("conn") and d_promin.is_powered()) then
+        return 0
+    end
+    if d_promin.is_module_installed("conn_2") then
+        return 2
+    end
+    return d_promin.is_module_installed("conn") and 1 or 0
 end
 
 local function sample(now)
     local actor = db.actor
-    jam = get_jam_at(level.name(), actor and actor:position(), actor and actor:level_vertex_id())
-    antenna = has_antenna()
-    if jam > 0 and jam < 1 and antenna then
+    local level_name = level.name()
+    jam = get_jam_at(level_name, actor and actor:position(), actor and actor:level_vertex_id())
+    local antenna_level = get_antenna_level()
+    antenna = antenna_level > 0
+    if antenna_level >= 2 and not (config.ANTENNA_2_KEEPS[level_name] or is_news_blocked(level_name)) then
+        jam = 0
+    elseif jam > 0 and jam < 1 and antenna then
         jam = math.max(jam - config.ANTENNA_CUT, 0)
     end
     if is_cut() or jam >= 1 then
@@ -247,7 +273,7 @@ local function sample(now)
         lost = false
     end
     if not lost then
-        seen[level.name()] = true
+        seen[level_name] = true
     end
 end
 
@@ -395,6 +421,7 @@ local function save_state(m_data)
         kept[#kept + 1] = level_name
     end
     m_data[SAVE_KEY] = { unlocked = levels, seen = kept }
+    core_placer.save_state(m_data)
 end
 
 local function load_state(m_data)
@@ -407,16 +434,19 @@ local function load_state(m_data)
     for _, level_name in ipairs(saved.seen or {}) do
         seen[level_name] = true
     end
+    core_placer.load_state(m_data)
 end
 
 function register()
     wd_core.register({
         id = "wd_signal",
         callbacks = {
+            actor_on_first_update = { core_placer.spawn_missing },
             save_state = { save_state },
             load_state = { load_state },
         },
         on_start = function()
+            core_placer.load_state({})
             unlocked = {}
             seen = {}
             lost = false

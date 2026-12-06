@@ -138,6 +138,12 @@ MODULES = {
         bay = "conn",
     },
     {
+        name = "conn_2",
+        section = "wd_promin_module_conn_2",
+        model = "wd\\promin\\promin_s_m_conn",
+        bay = "conn",
+    },
+    {
         name = "side",
         section = "wd_promin_module_side",
         bay = "side",
