@@ -5,6 +5,8 @@ local signal = 1
 local jam = 0
 local antenna = false
 local wander = 0
+local lost = false
+local seen = {}
 local sampled_at = nil
 local sampled_level = nil
 local low_since = nil
@@ -239,6 +241,14 @@ local function sample(now)
         low_since = nil
         back_until = now + config.CONNECTED_SECONDS * 1000
     end
+    if signal <= 0 then
+        lost = true
+    elseif not low_since then
+        lost = false
+    end
+    if not lost then
+        seen[level.name()] = true
+    end
 end
 
 local function update()
@@ -284,8 +294,17 @@ function get_fix_error()
     return reach * x, reach * z
 end
 
+-- The device keeps a level's map once it had a signal there, or from a map chip
 function is_map_jammed()
-    return not unlocked[level.name()] and get_jam() >= config.MAP_LOST_JAM
+    update()
+    local level_name = level.name()
+    return not (unlocked[level_name] or seen[level_name])
+end
+
+-- The position fix holds from a lost signal until the reconnect, a map chip's level keeps it live
+function is_fix_lost()
+    update()
+    return lost and not unlocked[level.name()]
 end
 
 local function get_chip(section)
@@ -371,14 +390,22 @@ local function save_state(m_data)
     for level_name in pairs(unlocked) do
         levels[#levels + 1] = level_name
     end
-    m_data[SAVE_KEY] = { unlocked = levels }
+    local kept = {}
+    for level_name in pairs(seen) do
+        kept[#kept + 1] = level_name
+    end
+    m_data[SAVE_KEY] = { unlocked = levels, seen = kept }
 end
 
 local function load_state(m_data)
     unlocked = {}
-    local saved = m_data[SAVE_KEY]
-    for _, level_name in ipairs(type(saved) == "table" and saved.unlocked or {}) do
+    seen = {}
+    local saved = type(m_data[SAVE_KEY]) == "table" and m_data[SAVE_KEY] or {}
+    for _, level_name in ipairs(saved.unlocked or {}) do
         unlocked[level_name] = true
+    end
+    for _, level_name in ipairs(saved.seen or {}) do
+        seen[level_name] = true
     end
 end
 
@@ -391,6 +418,8 @@ function register()
         },
         on_start = function()
             unlocked = {}
+            seen = {}
+            lost = false
             sampled_at = nil
             smarts_level = nil
             squads_at = nil

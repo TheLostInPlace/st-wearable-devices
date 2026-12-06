@@ -63,9 +63,6 @@ CHIPS = {
 -- Only these trade profiles stock the chips, prices are the cost lines in mod_system_wd_signal.ltx
 CHIP_TRADE_PROFILES = { "trade_ecolog_sakharov", "trade_ecolog_hermann" }
 
--- The map drops the level layer and its marks from this jam up
-MAP_LOST_JAM = 0.5
-
 -- In a partial jam the signal wanders by up to this share, one step per sample
 SIGNAL_WANDER = 0.15
 SAMPLE_SECONDS = 1

@@ -561,6 +561,7 @@ function build(ctx)
             page.arrow_tint = arrow_tint
             page.arrow:SetTextureColor(arrow_tint)
         end
+        page.arrow:Show(not (state and state.no_fix))
         local marks = (state and state.marks) or NONE_LIST
         local quest = state and state.quest
         local exit_mark_id = quest and quest.exit_mark_id

@@ -33,6 +33,12 @@ local projected_marks = {}
 local quest_scratch = {}
 local quest_target_pos = {}
 local player_pos_scratch = {}
+local fix_pos = vector()
+local fix_level = nil
+local fix_gvid = nil
+local fix_lost_at = nil
+local held_marks = {}
+local NO_MARKS = {}
 local modules_installed = {}
 local owner
 
@@ -464,12 +470,31 @@ local function take_mark(count, player_pos, mark, zoom, map_frame)
     return count + 1
 end
 
-local function collect_marks(zoom, map_frame, player_pos, actor_level, range, tracked_id)
-    local count = 0
+local function get_live_marks(player_pos, actor_level, range)
     map_view_scratch.pos = player_pos
     map_view_scratch.level_id = actor_level
     map_view_scratch.range = range
-    for _, mark in ipairs(get_marks_collector().get_marks(map_view_scratch)) do
+    return get_marks_collector().get_marks(map_view_scratch)
+end
+
+-- Copies the marks as the last fix saw them, they stay put until the fix is back
+local function hold_marks(player_pos, actor_level, range)
+    local count = 0
+    for _, mark in ipairs(get_live_marks(player_pos, actor_level, range)) do
+        count = count + 1
+        local held = held_marks[count] or {}
+        held_marks[count] = held
+        held.id, held.category, held.icon = mark.id, mark.category, mark.icon
+        held.pos_x, held.pos_y, held.pos_z = mark.pos_x, mark.pos_y, mark.pos_z
+    end
+    for index = #held_marks, count + 1, -1 do
+        held_marks[index] = nil
+    end
+end
+
+local function collect_marks(zoom, map_frame, player_pos, marks, tracked_id)
+    local count = 0
+    for _, mark in ipairs(marks) do
         if count >= map_frame.max_marks then
             break
         end
@@ -638,32 +663,57 @@ function update_screen()
     state.has_map = false
     state.layers = nil
     state.quest = nil
+    state.fix_age = nil
     local actor = db.actor
     local actor_pos = actor and actor:position()
-    if actor_pos then
+    local actor_gvid = actor_pos and actor:game_vertex_id()
+    local lost = wd_signal.is_fix_lost()
+    local take_marks = false
+    if actor_pos and not lost then
         local error_x, error_z = wd_signal.get_fix_error()
         actor_pos.x = actor_pos.x + error_x
         actor_pos.z = actor_pos.z + error_z
+        fix_pos:set(actor_pos)
+        fix_level, fix_gvid, fix_lost_at = level.name(), actor_gvid, nil
+    elseif actor_pos then
+        local held = fix_level == level.name()
+        if not fix_lost_at then
+            fix_lost_at = game.get_game_time()
+            take_marks = held
+            if not held then
+                hold_marks(nil, nil, 0)
+            end
+        end
+        actor_pos = held and fix_pos or nil
+        actor_gvid = held and fix_gvid or nil
     end
+    -- no_fix hides the arrow, fix_age counts game minutes since the fix was lost
+    state.no_fix = actor_pos == nil
     if view.has_map() and actor_pos then
         state.layers = view.get_layers(actor_pos, frame.span_x, frame.span_y)
         state.has_map = state.layers ~= nil
     end
-    local actor_gvid = actor_pos and actor:game_vertex_id()
     local player_pos = nil
     if actor_pos then
         player_pos = player_pos_scratch
         player_pos.x, player_pos.y, player_pos.z = wd_compass.get_global_xyz(actor_pos, actor_gvid)
     end
-    if last_map_jammed then
-        state.marks = collect_marks(zoom, frame.frame, nil, nil, 0, nil)
-    elseif player_pos then
+    if last_map_jammed or not player_pos then
+        state.marks = collect_marks(zoom, frame.frame, nil, NO_MARKS, nil)
+    else
         local actor_level = wd_compass.get_level_id_of(actor_gvid)
         local target, category = refresh_quest_target()
-        state.marks = collect_marks(zoom, frame.frame, player_pos, actor_level, frame.range, target and target.id)
+        local marks = held_marks
+        if not lost then
+            marks = get_live_marks(player_pos, actor_level, frame.range)
+        elseif take_marks then
+            hold_marks(player_pos, actor_level, frame.range)
+        end
+        if lost then
+            state.fix_age = math.floor(game.get_game_time():diffSec(fix_lost_at) / 60)
+        end
+        state.marks = collect_marks(zoom, frame.frame, player_pos, marks, target and target.id)
         state.quest = collect_quest(target, category, zoom, screen, player_pos, actor_level)
-    else
-        state.marks = collect_marks(zoom, frame.frame, nil, nil, 0, nil)
     end
     get_ui().update_map(state)
 end
@@ -1176,6 +1226,8 @@ function register()
             last_level_name = nil
             next_idle_update = 0
             wheel_save_deadline = nil
+            fix_level, fix_gvid, fix_lost_at = nil, nil, nil
+            held_marks = {}
         end,
     })
     wd_trader.register(d_promin_config.TIERS[1].section, 1, TRADER_MIN_SUPPLY)
