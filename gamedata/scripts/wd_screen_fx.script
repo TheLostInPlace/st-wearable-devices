@@ -1,18 +1,20 @@
 LANE = "wd_screen_interference"
+TUNING_LANE = "wd_screen_tuning"
 MIN_BUS_VERSION = 7
 UPDATE_MS = 100
--- Share of full strength an emission gains or loses per second
-RAMP_PER_SECOND = 0.5
 
+local config = wd_interference_config
 local OWNER = "Wearable Devices"
 local DESCRIPTION = "device screen interference, x emission field up to 2 and z psy health lost on every screen, y jam in the navigation box"
+local TUNING_DESCRIPTION = "device screen look, x psy heartbeat seconds, y psy screen weight, z double vision weight, w double vision reach"
 
-local token = nil
+local token, tuning_token = nil, nil
 local emission = 0
 local published_emission, published_jam, published_psy = nil, nil, nil
+local published_tuning = {}
 
 local function approach(value, target)
-    local step = RAMP_PER_SECOND * UPDATE_MS / 1000
+    local step = config.EMISSION_RAMP_PER_SECOND * UPDATE_MS / 1000
     return value < target and math.min(value + step, target) or math.max(value - step, target)
 end
 
@@ -24,11 +26,22 @@ local function get_glitch()
     return 0
 end
 
+local function publish_tuning()
+    local t = published_tuning
+    local beat, weight, ghost, reach = config.PSY_BEAT_S, config.PSY_SCREEN_WEIGHT, config.PSY_GHOST_WEIGHT, config.PSY_GHOST_REACH
+    if beat == t[1] and weight == t[2] and ghost == t[3] and reach == t[4] then
+        return
+    end
+    t[1], t[2], t[3], t[4] = beat, weight, ghost, reach
+    shader_bus.set(tuning_token, beat, weight, ghost, reach)
+end
+
 local function update()
+    publish_tuning()
     local glitch = get_glitch()
     emission = glitch > 0 and glitch or approach(emission, wd_screen_strike.get_field())
     local psy = clamp(1 - wd_vitals.get_psy(), 0, 1)
-    local jam = wd_signal.get_jam() * wd_signal_config.STATIC_AT_FULL_JAM
+    local jam = wd_signal.get_jam() * config.STATIC_AT_FULL_JAM
     if emission == published_emission and jam == published_jam and psy == published_psy then
         return
     end
@@ -41,9 +54,12 @@ function register()
         return
     end
     token = shader_bus.register(LANE, OWNER, DESCRIPTION)
-    if not token then
+    tuning_token = shader_bus.register(TUNING_LANE, OWNER, TUNING_DESCRIPTION)
+    -- The shader divides by the heartbeat, so interference never goes out without the look values
+    if not (token and tuning_token) then
         return
     end
+    publish_tuning()
     wd_core.register({
         id = "wd_screen_fx",
         callbacks = { actor_on_update = { { update, interval = UPDATE_MS } } },

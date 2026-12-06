@@ -1,6 +1,5 @@
 local SAVE_KEY = "wd_comms"
 CAP = 100
-PHANTOM_CAP = 2
 local COMMUNITIES = {
     "stalker",
     "dolg",
@@ -308,7 +307,7 @@ end
 
 -- A psy phantom message stays for the first read and is gone the next time the log is read
 function add_phantom(caption, text, stamp)
-    if get_phantom_count() >= PHANTOM_CAP then
+    if get_phantom_count() >= wd_interference_config.PHANTOM_CAP then
         return nil
     end
     local entry = add(caption, text)

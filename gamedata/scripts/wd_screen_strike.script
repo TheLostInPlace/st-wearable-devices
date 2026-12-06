@@ -3,23 +3,13 @@ DIR_LANE = "wd_screen_strike_dir"
 MAG_LANE = "wd_screen_strike_mag"
 MIN_BUS_VERSION = 7
 WATCH_MS = 250
-REFRACTORY = 1.5
 BOLT_TURN_COS = math.cos(math.rad(2))
-BOLT_STRENGTH = 0.75
-FLICKER_STRENGTH = 0.6
+-- Seconds into the stock surge when its impact lands
 IMPACT_AT = 47
-IMPACT_STRENGTH = 0.7
-WAVE_STRENGTH = 1.0
-OUTSIDE_FACTOR = 2
-TAIL_FLOOR = 0.3
--- Steady interference between waves, the distance a wave starts to raise it from, and the lift a strike gives it
-FIELD_BASE = 0.5
-WAVE_REACH = 250
-STRIKE_LIFT = 0.25
-LIFT_DECAY = 2
-MAG_PER_STRIKE = 0.05
+-- Matches WD_DEGAUSS_LIFE in wd_screen_fx.h
 DEGAUSS_LIFE = 2.5
 
+local config = wd_interference_config
 local OWNER = "Wearable Devices"
 local DESCRIPTION = "emission strikes on every screen, x strike start, y strength, z flicker start, w flicker strength"
 local DIR_DESCRIPTION = "emission strikes, xyz world direction to the source or zero without a side, w degauss start"
@@ -42,7 +32,7 @@ local function surge_on()
 end
 
 local function exposure()
-    return GetEvent("current_safe_cover") and 1 or OUTSIDE_FACTOR
+    return GetEvent("current_safe_cover") and 1 or config.STRIKE_OUTSIDE
 end
 
 local function publish()
@@ -59,7 +49,7 @@ end
 
 -- The stain keeps the direction the strike came from as the camera saw it, so it stays put on the glass
 local function magnetise(k, dir)
-    local add = math.min(MAG_PER_STRIKE * k, 1 - mag)
+    local add = math.min(config.STRIKE_MAGNETISE * k, 1 - mag)
     if add <= 0 then
         return
     end
@@ -77,16 +67,16 @@ end
 function strike(strength, dir, forced)
     local now = time_global() / 1000
     local k = strength * fade * exposure()
-    lift = STRIKE_LIFT * strength + lift * math.exp((lift_at - now) / LIFT_DECAY)
+    lift = config.STRIKE_LIFT * strength + lift * math.exp((lift_at - now) / config.STRIKE_LIFT_DECAY)
     lift_at = now
-    if forced or now - last_full >= REFRACTORY then
+    if forced or now - last_full >= config.STRIKE_REFRACTORY then
         last_full = now
         strike_start, strike_k = now, k
         strike_dir:set(dir or vector())
         publish_dir()
         magnetise(k, dir)
     else
-        flicker_start, flicker_k = now, k * FLICKER_STRENGTH
+        flicker_start, flicker_k = now, k * config.STRIKE_FLICKER
     end
     publish()
 end
@@ -97,7 +87,8 @@ function get_field()
         return 0
     end
     local now = time_global() / 1000
-    local field = math.min(1, FIELD_BASE + (1 - FIELD_BASE) * proximity + lift * math.exp((lift_at - now) / LIFT_DECAY))
+    local base = config.EMISSION_FIELD_BASE
+    local field = math.min(1, base + (1 - base) * proximity + lift * math.exp((lift_at - now) / config.STRIKE_LIFT_DECAY))
     return field * fade * exposure()
 end
 
@@ -114,7 +105,7 @@ local function watch_bolts()
     end
     if dir:dotproduct(sun_ref) < BOLT_TURN_COS then
         if not flashing or dir:dotproduct(sun_last) < BOLT_TURN_COS then
-            strike(BOLT_STRENGTH, vector():set(dir):invert())
+            strike(config.STRIKE_BOLT, vector():set(dir):invert())
         end
         flashing = true
     else
@@ -130,7 +121,7 @@ local function watch_impact()
         return
     end
     if surge_time and surge_time < IMPACT_AT and now >= IMPACT_AT then
-        strike(IMPACT_STRENGTH, nil, true)
+        strike(config.STRIKE_IMPACT, nil, true)
     end
     surge_time = now
 end
@@ -149,10 +140,10 @@ local function watch_waves()
             local z = effect:last_position().z
             local before = wave_z[id]
             if before and before >= actor_z and z < actor_z then
-                strike(WAVE_STRENGTH, NORTH, true)
+                strike(config.STRIKE_WAVE, NORTH, true)
             end
             wave_z[id] = z
-            proximity = math.max(proximity, clamp(1 - math.abs(actor_z - z) / WAVE_REACH, 0, 1))
+            proximity = math.max(proximity, clamp(1 - math.abs(actor_z - z) / config.EMISSION_WAVE_REACH, 0, 1))
         end
     end
 end
@@ -185,7 +176,8 @@ local function watch()
         if surge_seen and level.is_wfx_playing() then
             local left = level.get_wfx_time()
             tail_left = tail_left or left
-            fade = TAIL_FLOOR + (1 - TAIL_FLOOR) * clamp(left / math.max(tail_left, 1), 0, 1)
+            local tail_floor = config.EMISSION_TAIL_FLOOR
+            fade = tail_floor + (1 - tail_floor) * clamp(left / math.max(tail_left, 1), 0, 1)
         else
             surge_seen = false
         end

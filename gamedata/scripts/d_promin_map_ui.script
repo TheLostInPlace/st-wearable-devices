@@ -257,7 +257,7 @@ local function update_corruption(page, center_x, center_y)
     local now = time_global()
     local reroll = center_x and now >= page.corrupt_at
     if reroll then
-        page.corrupt_at = now + wd_psy_phantoms.SCRAMBLE_MS
+        page.corrupt_at = now + wd_interference_config.PHANTOM_SCRAMBLE_MS
     end
     for index, text in ipairs(rows) do
         if reroll then

@@ -1,0 +1,183 @@
+-- Tuning for the device interference effects, signal loss, emission strikes, psi storm vortices and psy phantoms
+-- Every value is read when it is used, so a change takes effect on the next game load
+
+-- Signal loss
+-- Jam is a share of 1 where 1 cuts the signal, distances in metres, times in real seconds
+-- The jam at the actor is the larger of the level's jam and the areas and Monolith squads nearby, height eases the near ones
+
+-- Whole level jam, levels missing here have none except the stock no news levels, which jam fully
+LEVEL_JAM = {
+    l10_limansk = 0.5,
+    l10_radar = 0.8,
+    l10u_bunker = 1,
+    l11_hospital = 0.8,
+    l11_pripyat = 0.6,
+    l12_stancia = 1,
+    l12_stancia_2 = 1,
+    l12u_sarcofag = 1,
+    l12u_control_monolith = 1,
+    l13_generators = 1,
+    l13u_warlab = 1,
+}
+
+-- A border lists x, z corners, four make a box, its jam rises over edge metres inside so ground outside stays clear
+-- A circle on a smart terrain or at x and z fades over edge metres outside radius, wd_signal.print_place() logs x and z
+AREAS = {
+    l10_red_forest = {
+        { border = { { 130, 200 }, { 400, 200 }, { 400, -420 }, { 8, -422 }, { -88, -220 }, { -112, -5 }, { 49, -40 }, { 152, 34 } }, edge = 40, jam = 0.8 },
+    },
+}
+
+-- Living squads of these communities on the loaded level jam around them
+-- Jam and reach grow with the members up to full_members, a squad posted at a base jams fully and reaches base_radius further
+JAM_COMMUNITIES = { monolith = true }
+SQUAD = { full_members = 4, min_jam = 0.4, radius = 20, radius_per_member = 5, max_radius = 50, base_radius = 40, edge = 60 }
+SQUAD_REFRESH = 10
+
+-- A player whose true community is listed here keeps only the stock no news jam
+EXEMPT_COMMUNITIES = { monolith = true }
+
+-- Height lifts area and squad jam from start metres up to none at full, above the AI node underfoot
+-- or above the level's median smart terrain less hill metres, whichever is higher
+HEIGHT = { start = 3, full = 20, hill = 10 }
+
+-- Above this world height all jam on these levels lifts, fading in over HEIGHT_EDGE metres below it
+-- Whole level jams elsewhere hold at any height, the values follow Fatal Error
+CLEAR_HEIGHT = {
+    l10_red_forest = 19,
+    l11_hospital = 30,
+}
+HEIGHT_EDGE = 5
+
+-- A worn and powered Promin with the connector module cuts any jam under 1 by this much
+ANTENNA_CUT = 0.4
+
+-- Map data chips, each unlocks one jammed level's map for the rest of the save
+CHIPS = {
+    { section = "wd_map_chip_x16", level = "l08u_brainlab" },
+    { section = "wd_map_chip_x18", level = "l04u_labx18" },
+    { section = "wd_map_chip_x8", level = "labx8" },
+    { section = "wd_map_chip_jupiter_underground", level = "jupiter_underground" },
+}
+
+-- Only these trade profiles stock the chips, prices are the cost lines in mod_system_wd_signal.ltx
+CHIP_TRADE_PROFILES = { "trade_ecolog_sakharov", "trade_ecolog_hermann" }
+
+-- The map drops the level layer and its marks from this jam up
+MAP_LOST_JAM = 0.5
+
+-- In a partial jam the signal wanders by up to this share, one step per sample
+SIGNAL_WANDER = 0.15
+SAMPLE_SECONDS = 1
+
+-- Static in the navigation box at full jam
+STATIC_AT_FULL_JAM = 1
+
+-- The position fix wanders up to this many metres at full jam, so the map drifts under the arrow
+FIX_ERROR = 30
+
+-- Under this signal the device shows connecting, and no signal after CONNECT_SECONDS at 0
+-- A weak signal counts as back only above RECONNECT_SIGNAL, so the wander cannot flick the notice
+WEAK_SIGNAL = 0.35
+RECONNECT_SIGNAL = 0.5
+CONNECT_SECONDS = 6
+CONNECTED_SECONDS = 2
+
+-- Emission
+-- Steady interference on every screen while an emission plays, up to 1 in cover and 2 outside
+
+-- Share of full strength the steady interference gains or loses per second
+EMISSION_RAMP_PER_SECOND = 0.5
+-- Steady interference between waves, and the distance in metres a wave starts to raise it from as it closes in
+EMISSION_FIELD_BASE = 0.5
+EMISSION_WAVE_REACH = 250
+-- Strength left at the end of the emission weather, after the surge itself is over
+EMISSION_TAIL_FLOOR = 0.3
+
+-- Strikes black the screen out and bring it back with a static surge, 1 is a full strike
+-- A real bolt, the surge's impact and each passing wave
+STRIKE_BOLT = 0.75
+STRIKE_IMPACT = 0.7
+STRIKE_WAVE = 1
+-- Seconds after a full strike before the next can black the screen out, strikes in between only flicker at this share
+STRIKE_REFRACTORY = 1.5
+STRIKE_FLICKER = 0.6
+-- Strikes and the steady interference outside cover are this many times stronger
+STRIKE_OUTSIDE = 2
+-- Lift a strike gives the steady interference, fading over STRIKE_LIFT_DECAY seconds
+STRIKE_LIFT = 0.25
+STRIKE_LIFT_DECAY = 2
+-- Shadow mask magnetisation each full strike adds, cleared by the degauss when the emission ends
+STRIKE_MAGNETISE = 0.05
+
+-- Psi storm
+-- Each vortex is a discharge column whose field bends the screens and turns the compass
+
+-- Share of the strike current the column carries as it charges
+VORTEX_CHARGE = 0.35
+-- Seconds the strike current takes to fall to about a third
+VORTEX_DECAY_S = 0.6
+-- Field in Earth units is this over the distance from a striking column, 4 at 50 m, held flat inside the core
+VORTEX_FIELD = 200
+VORTEX_CORE = 10
+
+-- Psy phantoms
+-- A hostile contact on the map that is gone when you turn to it, and messages from nobody gone on the next read
+
+-- Psy health lost before phantoms start, and below which they all clear
+PHANTOM_SHOWS_FROM = 0.2
+PHANTOM_CLEARS_BELOW = 0.1
+-- Time spent low before phantoms start and before they reach the full chance, draining back at the same pace
+PHANTOM_RAMP_DELAY_MS = 15000
+PHANTOM_RAMP_FULL_MS = 60000
+-- Chance a second at full psy loss, and the most phantom messages in the log at once
+PHANTOM_MARK_CHANCE = 0.15
+PHANTOM_MESSAGE_CHANCE = 0.03
+PHANTOM_CAP = 2
+-- Share of phantom messages that use the stalker's own name
+PHANTOM_NAMED_CHANCE = 0.25
+
+-- The first contact in a spell spawns near PHANTOM_MARK_FAR metres, each next one nearer by the approach, never under PHANTOM_MARK_NEAR
+PHANTOM_MARK_FAR = 70
+PHANTOM_MARK_NEAR = 25
+PHANTOM_APPROACH_MIN = 5
+PHANTOM_APPROACH_MAX = 10
+PHANTOM_MARK_LIFE_MIN_MS = 4000
+PHANTOM_MARK_LIFE_MAX_MS = 10000
+-- The contact jumps instead of gliding, turning back before it lands within PHANTOM_JUMP_FLOOR metres
+PHANTOM_JUMP_FLOOR = 15
+PHANTOM_JUMP_MIN = 3
+PHANTOM_JUMP_MAX = 6
+PHANTOM_JUMP_MIN_MS = 800
+PHANTOM_JUMP_MAX_MS = 1400
+-- A contact spawns at least this far round from where you face, and turning within PHANTOM_LOOK_DEG of it clears it
+PHANTOM_AWAY_DEG = 70
+PHANTOM_LOOK_DEG = 10
+-- Contact size in pixels, resting and heartbeat colours
+PHANTOM_MARK_PX = 16
+PHANTOM_MARK_REST = { 120, 0, 0 }
+PHANTOM_MARK_FLARE = { 255, 30, 30 }
+
+-- The broken sender reads UNKNOWN SIGNAL for a moment every few seconds
+PHANTOM_SENDER_CLEAR_MS = 300
+PHANTOM_SENDER_EVERY_MIN_MS = 3000
+PHANTOM_SENDER_EVERY_MAX_MS = 7000
+-- One word of a line swaps for a blink, words are picked by length
+PHANTOM_SWAP_MS = 100
+PHANTOM_SWAP_EVERY_MIN_MS = 4000
+PHANTOM_SWAP_EVERY_MAX_MS = 8000
+PHANTOM_SWAP_WORDS = { [3] = "RUN", [4] = "HERE", [5] = "AWAKE", [6] = "BEHIND" }
+-- Each # in a phantom line and each cell of the map corruption rerolls this often, map cells stay blank at this share
+PHANTOM_SCRAMBLE_MS = 60
+PHANTOM_CORRUPT_BLANK = 0.4
+
+-- Psy screen
+-- Low psy dims the screens on a heartbeat, drains their colour and doubles the picture
+
+-- Heartbeat period, the phantom contact flares on the same beat
+PSY_BEAT_S = 1.2
+-- Strength of the heartbeat dim, colour drain and grain at full psy loss
+PSY_SCREEN_WEIGHT = 0.6
+-- Weight of the doubled picture, and a scale on how far it drifts
+PSY_GHOST_WEIGHT = 0.4
+PSY_GHOST_REACH = 1

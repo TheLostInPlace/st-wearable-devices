@@ -105,7 +105,7 @@ float4 wd_psy_ghost ( ui_vert_out I, float4 r, float2 nx, float2 ny, float2 tx, 
 		J.panel		= I.panel - shift * PANEL_SIZE;
 		float4 ghost	= wd_bent_sample( J, I.tc0 - wd_panel_step( shift, nx, ny, tx, ty, det ), rect, texel );
 		// a copy that lands off the item's own quad cannot be drawn, so the item keeps its full weight there
-		float w		= covers > WD_BACKDROP_SHARE ? 0.0 : 0.4 * k * ghost.a;
+		float w		= covers > WD_BACKDROP_SHARE ? 0.0 : bus_wd_screen_tuning.z * k * ghost.a;
 		float a		= lerp( r.a, ghost.a, w );
 		r		= float4( lerp( r.rgb * r.a, ghost.rgb * ghost.a, w ) / max( a, 1e-6 ), a );
 	}

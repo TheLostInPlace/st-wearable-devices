@@ -23,13 +23,8 @@ EDGE_FIELD = 20
 -- Psi storm vortex columns, timed like psi_storm_manager, which strikes at 20 s and drops a vortex at 25 s
 VORTEX_STRIKE_S = 20
 VORTEX_END_S = 25
--- Share of the strike current the column carries as it charges
-VORTEX_CHARGE = 0.35
-VORTEX_DECAY_S = 0.6
--- Field in Earth units is this over the distance from a striking column, 4 at 50 m, held flat inside the core
-VORTEX_FIELD = 200
-VORTEX_CORE = 10
 
+local config = wd_interference_config
 local OWNER = "Wearable Devices"
 local DESCRIPTION = "Electra and psi vortex field at the wrist in view space and mask magnetisation, the last degauss"
 local MIN_DISTANCE = 0.01
@@ -210,15 +205,15 @@ local function get_vortex_current(vortex, life, now)
     if not vortex.hit then
         struck_at[vortex] = nil
         local charge = clamp(life / VORTEX_STRIKE_S, 0, 1)
-        return VORTEX_CHARGE * charge * charge
+        return config.VORTEX_CHARGE * charge * charge
     end
     local struck = struck_at[vortex]
     if not struck then
         struck = now
         struck_at[vortex] = now
     end
-    local residual = VORTEX_CHARGE * clamp((VORTEX_END_S - life) / (VORTEX_END_S - VORTEX_STRIKE_S), 0, 1)
-    return math.exp(-(now - struck) / 1000 / VORTEX_DECAY_S) + residual
+    local residual = config.VORTEX_CHARGE * clamp((VORTEX_END_S - life) / (VORTEX_END_S - VORTEX_STRIKE_S), 0, 1)
+    return math.exp(-(now - struck) / 1000 / config.VORTEX_DECAY_S) + residual
 end
 
 -- Each vortex is a vertical discharge column whose field circles it like an arc's
@@ -234,8 +229,8 @@ local function measure_vortexes(origin, now)
         local pos = vortex.particle_pos
         if pos and life >= 0 and life < VORTEX_END_S then
             local dx, dz = origin.x - pos.x, origin.z - pos.z
-            local distance = math.max(math.sqrt(dx * dx + dz * dz), VORTEX_CORE)
-            local pull = VORTEX_FIELD * get_vortex_current(vortex, life, now) / (distance * distance)
+            local distance = math.max(math.sqrt(dx * dx + dz * dz), config.VORTEX_CORE)
+            local pull = config.VORTEX_FIELD * get_vortex_current(vortex, life, now) / (distance * distance)
             vortex_x, vortex_z = vortex_x + dz * pull, vortex_z - dx * pull
         end
     end

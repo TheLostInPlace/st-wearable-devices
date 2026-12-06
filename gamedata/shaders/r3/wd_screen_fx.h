@@ -12,6 +12,8 @@ uniform float4	bus_wd_screen_strike;
 uniform float4	bus_wd_screen_strike_dir;
 // xyz view direction the magnetisation centres on, w magnetisation
 uniform float4	bus_wd_screen_strike_mag;
+// x psy heartbeat seconds, y psy screen weight, z double vision weight, w double vision reach, from wd_interference_config.script
+uniform float4	bus_wd_screen_tuning;
 uniform float4	bus_engine_sun_los;
 
 #ifdef PANEL_SIZE
@@ -29,8 +31,6 @@ uniform float4	bus_engine_sun_los;
 #define WD_JAM_SWEEP_SLOW	2.5
 #define WD_JAM_SWEEP_FAST	0.7
 #define WD_JAM_LOCK_LOSS	0.6
-#define WD_PSY_WEIGHT		0.6
-#define WD_PSY_BEAT		1.2
 #define WD_STRIKE_LIFE		4.0
 #define WD_FLICKER_LIFE		0.5
 #define WD_SWIRL_WOBBLE		43.982297
@@ -179,21 +179,21 @@ float3 apply_emission ( float3 rgb, float level, float dip, float gain, float3 g
 // Two beats a heartbeat, the second weaker
 float get_psy_pulse ()
 {
-	float beat	= frac( timers.x / WD_PSY_BEAT );
+	float beat	= frac( timers.x / bus_wd_screen_tuning.x );
 	return exp( -pow( (beat - 0.05) * 30.0, 2.0 ) ) + 0.6 * exp( -pow( (beat - 0.2) * 30.0, 2.0 ) );
 }
 
 // Double vision offset in panel fractions, drifting slowly and kicked wider on each heartbeat
 float2 get_psy_ghost_shift ( float drop )
 {
-	float reach	= (0.012 + 0.02 * get_psy_pulse()) * smoothstep( 0.1, 0.8, drop );
+	float reach	= (0.012 + 0.02 * get_psy_pulse()) * smoothstep( 0.1, 0.8, drop ) * bus_wd_screen_tuning.w;
 	return reach * float2( sin( timers.x * 0.7 ), 0.6 * sin( timers.x * 0.53 + 1.3 ) );
 }
 
 // A heartbeat dim, colour draining out and fine grain, drop is the psy health lost
 float3 apply_psy ( float3 rgb, float drop, float2 grid )
 {
-	float level	= WD_PSY_WEIGHT * drop;
+	float level	= bus_wd_screen_tuning.y * drop;
 	rgb		*= 1.0 - 0.35 * level * get_psy_pulse();
 	float grey	= dot( rgb, float3( 0.299, 0.587, 0.114 ) );
 	rgb		= lerp( rgb, grey, 1.2 * level );

@@ -1,4 +1,4 @@
-local config = wd_signal_config
+local config = wd_interference_config
 local SAVE_KEY = "wd_signal"
 
 local signal = 1
