@@ -73,7 +73,7 @@ SAMPLE_SECONDS = 1
 -- Static in the navigation box at full jam
 STATIC_AT_FULL_JAM = 1
 
--- The position fix wanders up to this many metres at full jam, so the map drifts under the arrow
+-- Accuracy radius of the position fix in metres at full jam, the map drifts under the arrow inside it
 FIX_ERROR = 30
 
 -- Under this signal the device shows connecting, and no signal after CONNECT_SECONDS at 0

@@ -263,15 +263,25 @@ function get_screen_jam()
     return antenna and 0 or jam
 end
 
--- Position fix error in metres, a slow wander that grows with the jam
+-- Radius in metres around the shown position that holds the true one
+function get_fix_accuracy()
+    return get_screen_jam() * config.FIX_ERROR
+end
+
+-- Position fix error in metres, a slow wander that stays inside the accuracy radius
 function get_fix_error()
-    local reach = get_screen_jam() * config.FIX_ERROR
+    local reach = get_fix_accuracy()
     if reach <= 0 then
         return 0, 0
     end
     local t = time_global() / 1000
-    return reach * (math.sin(t * 0.31 + 1.7) + 0.5 * math.sin(t * 0.83 + 4.1)) / 1.5,
-        reach * (math.sin(t * 0.27 + 0.4) + 0.5 * math.sin(t * 0.71 + 2.9)) / 1.5
+    local x = (math.sin(t * 0.31 + 1.7) + 0.5 * math.sin(t * 0.83 + 4.1)) / 1.5
+    local z = (math.sin(t * 0.27 + 0.4) + 0.5 * math.sin(t * 0.71 + 2.9)) / 1.5
+    local length = math.sqrt(x * x + z * z)
+    if length > 1 then
+        x, z = x / length, z / length
+    end
+    return reach * x, reach * z
 end
 
 function is_map_jammed()
