@@ -446,6 +446,24 @@ local function project_same_level_mark(player_pos, mark, zoom, screen, out)
     return wd_map_minimap.project_mark_into(out, player_pos, mark_pos_scratch, zoom, screen.w, screen.h)
 end
 
+local function take_mark(count, player_pos, mark, zoom, map_frame)
+    local slot = mark_pool[count + 1]
+    if not slot then
+        slot = {}
+        mark_pool[count + 1] = slot
+    end
+    local projected = project_same_level_mark(player_pos, mark, zoom, map_frame.screen, slot)
+    if not (projected and projected.inside) then
+        return count
+    end
+    projected.id = mark.id
+    projected.category = mark.category
+    projected.icon = mark.icon
+    projected.dy = player_pos.y - mark.pos_y
+    projected_marks[count + 1] = projected
+    return count + 1
+end
+
 local function collect_marks(zoom, map_frame, player_pos, actor_level, range, tracked_id)
     local count = 0
     map_view_scratch.pos = player_pos
@@ -456,21 +474,12 @@ local function collect_marks(zoom, map_frame, player_pos, actor_level, range, tr
             break
         end
         if mark.id ~= tracked_id then
-            local slot = mark_pool[count + 1]
-            if not slot then
-                slot = {}
-                mark_pool[count + 1] = slot
-            end
-            local projected = project_same_level_mark(player_pos, mark, zoom, map_frame.screen, slot)
-            if projected and projected.inside then
-                projected.id = mark.id
-                projected.category = mark.category
-                projected.icon = mark.icon
-                projected.dy = player_pos.y - mark.pos_y
-                count = count + 1
-                projected_marks[count] = projected
-            end
+            count = take_mark(count, player_pos, mark, zoom, map_frame)
         end
+    end
+    local phantom = player_pos and wd_psy_phantoms.get_mark()
+    if phantom and count < map_frame.max_marks then
+        count = take_mark(count, player_pos, phantom, zoom, map_frame)
     end
     for index = #projected_marks, count + 1, -1 do
         projected_marks[index] = nil

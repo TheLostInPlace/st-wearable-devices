@@ -304,6 +304,51 @@
 	<string id="st_wd_comms_psy">
 		<text>Psy storm</text>
 	</string>
+	<string id="st_wd_phantom_sender">
+		<text>Unknown signal</text>
+	</string>
+	<string id="st_wd_phantom_1">
+		<text>Is anyone on this channel? I can hear you breathing.</text>
+	</string>
+	<string id="st_wd_phantom_2">
+		<text>Come north. ######## We are waiting where the needle stops.</text>
+	</string>
+	<string id="st_wd_phantom_3">
+		<text>Don't turn around. ##### Stay on the line.</text>
+	</string>
+	<string id="st_wd_phantom_4">
+		<text>Your coordinates are wrong. You are already here.</text>
+	</string>
+	<string id="st_wd_phantom_5">
+		<text>We found your body by the fence. ######### Who is this?</text>
+	</string>
+	<string id="st_wd_phantom_6">
+		<text>Closer. ### Closer. ### You are almost home.</text>
+	</string>
+	<string id="st_wd_phantom_7">
+		<text>Stalker, respond. Stalker, respond. Stalker, ##########.</text>
+	</string>
+	<string id="st_wd_phantom_8">
+		<text>You left the door open behind you.</text>
+	</string>
+	<string id="st_wd_phantom_9">
+		<text>Your radio was on. We heard everything. ###### Everything.</text>
+	</string>
+	<string id="st_wd_phantom_10">
+		<text>Is anyone on this channel? ######## Is anyone left?</text>
+	</string>
+	<string id="st_wd_phantom_11">
+		<text>I can hear you breathing.</text>
+	</string>
+	<string id="st_wd_phantom_12">
+		<text>This message was sent ## hours ago. ####### You have not moved since.</text>
+	</string>
+	<string id="st_wd_phantom_named_1">
+		<text>%s, we kept your place by the fire.</text>
+	</string>
+	<string id="st_wd_phantom_named_2">
+		<text>%s, you're late. ####### Everyone else is already here.</text>
+	</string>
 	<string id="st_wd_guide_title">
 		<text>Guide to %s</text>
 	</string>

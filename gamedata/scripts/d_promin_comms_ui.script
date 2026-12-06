@@ -208,6 +208,7 @@ local function new_page(ctx, chrome, kit, layout)
             and view.live == rendered.live
             and view.seen_id == rendered.seen_id
             and flashing == rendered.flashing
+            and wd_psy_phantoms.get_haunt() == rendered.haunt
     end
 
     local function mark_focus_seen(reading)
@@ -236,6 +237,7 @@ local function new_page(ctx, chrome, kit, layout)
         rendered.live = view.live
         rendered.seen_id = view.seen_id
         rendered.flashing = flashing
+        rendered.haunt = wd_psy_phantoms.get_haunt()
         render(view)
     end
 
@@ -280,6 +282,8 @@ local function new_page(ctx, chrome, kit, layout)
         sync_messages(true)
         local reading = d_promin.is_reading()
         if reading and not was_reading then
+            wd_comms.on_read_start()
+            sync_messages(false)
             if jump_pending then
                 feed.jump_latest()
             else

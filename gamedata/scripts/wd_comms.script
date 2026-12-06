@@ -1,5 +1,6 @@
 local SAVE_KEY = "wd_comms"
 CAP = 100
+PHANTOM_CAP = 2
 local COMMUNITIES = {
     "stalker",
     "dolg",
@@ -293,6 +294,58 @@ end
 
 function add(caption, text, speaker)
     return add_entry(clean_text(caption or ""), clean_text(text or ""), speaker)
+end
+
+local function get_phantom_count()
+    local count = 0
+    for _, entry in ipairs(messages) do
+        if entry.phantom then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+-- A psy phantom message stays for the first read and is gone the next time the log is read
+function add_phantom(caption, text, stamp)
+    if get_phantom_count() >= PHANTOM_CAP then
+        return nil
+    end
+    local entry = add(caption, text)
+    if entry then
+        entry.phantom = true
+        entry.read = false
+        for key, value in pairs(stamp or {}) do
+            entry[key] = value
+        end
+    end
+    return entry
+end
+
+local function drop_phantoms(read_only)
+    local kept = {}
+    for _, entry in ipairs(messages) do
+        if not (entry.phantom and (entry.read or not read_only)) then
+            kept[#kept + 1] = entry
+        end
+    end
+    if #kept ~= #messages then
+        messages = kept
+        bump_version()
+    end
+end
+
+function on_read_start()
+    drop_phantoms(true)
+    for _, entry in ipairs(messages) do
+        if entry.phantom then
+            entry.read = true
+        end
+    end
+end
+
+function clear_phantoms()
+    drop_phantoms(false)
 end
 
 function get_messages()
@@ -624,10 +677,16 @@ function install_wraps()
 end
 
 local function save_state(m_data)
+    local saved = {}
+    for _, entry in ipairs(messages) do
+        if not entry.phantom then
+            saved[#saved + 1] = entry
+        end
+    end
     m_data[SAVE_KEY] = {
         next_id = next_id,
         seen_id = seen_id,
-        messages = messages,
+        messages = saved,
     }
 end
 

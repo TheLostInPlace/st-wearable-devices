@@ -4,7 +4,7 @@
 #if defined(SHADER_BUS) && SHADER_BUS >= 7
 #include "wd_hash.h"
 
-// x emission, y navigation jam, z psy health lost, w psi storm, written by wd_screen_fx.script
+// x emission, y navigation jam, z psy health lost, written by wd_screen_fx.script
 uniform float4	bus_wd_screen_interference;
 // x strike start, y strength, z flicker start, w flicker strength, written by wd_screen_strike.script
 uniform float4	bus_wd_screen_strike;
@@ -30,11 +30,7 @@ uniform float4	bus_engine_sun_los;
 #define WD_JAM_SWEEP_FAST	0.7
 #define WD_JAM_LOCK_LOSS	0.6
 #define WD_PSY_WEIGHT		0.6
-#define WD_PSY_SOURCES		4u
-#define WD_PSY_RING_LIFE	2.8
-#define WD_PSY_RING_WAVES	38.0
-#define WD_PSY_RING_PACKET	7.0
-#define WD_STORM_PULSE_LIFE	3.2
+#define WD_PSY_BEAT		1.2
 #define WD_STRIKE_LIFE		4.0
 #define WD_FLICKER_LIFE		0.5
 #define WD_SWIRL_WOBBLE		43.982297
@@ -180,75 +176,30 @@ float3 apply_emission ( float3 rgb, float level, float dip, float gain, float3 g
 	return max( 0.0, rgb );
 }
 
-float get_ring_distance ( float2 norm, uint seed )
+// Two beats a heartbeat, the second weaker
+float get_psy_pulse ()
 {
-	float2 origin	= float2( wd_rand( seed ), wd_rand( seed ^ 0x7f4au ) ) * 0.8 + 0.1;
-	return length( (norm - origin) * float2( 1.8, 1.0 ) );
+	float beat	= frac( timers.x / WD_PSY_BEAT );
+	return exp( -pow( (beat - 0.05) * 30.0, 2.0 ) ) + 0.6 * exp( -pow( (beat - 0.2) * 30.0, 2.0 ) );
 }
 
-// Rings fire from random points, more often and faster as psy health drops, and interfere where they cross
-float get_psy_waves ( float drop, float2 norm )
+// Double vision offset in panel fractions, drifting slowly and kicked wider on each heartbeat
+float2 get_psy_ghost_shift ( float drop )
 {
-	float chance	= lerp( 0.15, 0.9, drop );
-	float speed	= lerp( 0.25, 0.6, drop );
-	float sum	= 0.0;
-	[unroll]
-	for ( uint k = 0u; k < WD_PSY_SOURCES; ++k )
-	{
-		float clock	= timers.x / WD_PSY_RING_LIFE + k / (float)WD_PSY_SOURCES;
-		uint seed	= wd_hash( (uint)clock * WD_PSY_SOURCES + k );
-		[branch] if ( wd_rand( seed ^ 0x31c7u ) < chance )
-		{
-			float life	= frac( clock );
-			float r		= get_ring_distance( norm, seed );
-			float front	= life * WD_PSY_RING_LIFE * speed;
-			float inside	= smoothstep( front, front - 0.05, r );
-			float packet	= exp( -(front - r) * WD_PSY_RING_PACKET );
-			sum		+= sin( (r - front) * WD_PSY_RING_WAVES ) * inside * packet * (1.0 - life);
-		}
-	}
-	return sum;
+	float reach	= (0.012 + 0.02 * get_psy_pulse()) * smoothstep( 0.1, 0.8, drop );
+	return reach * float2( sin( timers.x * 0.7 ), 0.6 * sin( timers.x * 0.53 + 1.3 ) );
 }
 
-// Interfering rings, a heartbeat pulse, a cold violet cast and fine grain, drop is the psy health lost
-float3 apply_psy ( float3 rgb, float drop, float2 norm, float2 grid, bool roll )
+// A heartbeat dim, colour draining out and fine grain, drop is the psy health lost
+float3 apply_psy ( float3 rgb, float drop, float2 grid )
 {
 	float level	= WD_PSY_WEIGHT * drop;
-	float beat	= frac( timers.x / 1.2 );
-	float pulse	= exp( -pow( (beat - 0.05) * 30.0, 2.0 ) ) + 0.6 * exp( -pow( (beat - 0.2) * 30.0, 2.0 ) );
-	rgb		*= 1.0 - 0.35 * level * pulse;
-	if ( roll )
-	{
-		float waves	= clamp( get_psy_waves( drop, norm ), -2.0, 2.0 );
-		rgb		= rgb * (1.0 + level * waves) + max( waves, 0.0 ) * 0.35 * level * float3( 0.8, 0.7, 1.0 );
-	}
+	rgb		*= 1.0 - 0.35 * level * get_psy_pulse();
 	float grey	= dot( rgb, float3( 0.299, 0.587, 0.114 ) );
-	rgb		= lerp( rgb, grey * float3( 0.85, 0.75, 1.1 ), 0.5 * level );
+	rgb		= lerp( rgb, grey, 1.2 * level );
 	uint2 cell	= (uint2)( floor( grid ) + 8192.0 );
 	float grain	= wd_rand( cell.x ^ wd_hash( cell.y ^ wd_hash( (uint)( timers.x * 30.0 ) ) ) ) - 0.5;
 	return max( 0.0, rgb + grain * 0.12 * level );
-}
-
-// A psi storm overhead, a violet cast, a pulse front from a random point, chroma glitch rows and a rare soft strike
-float3 apply_storm ( float3 rgb, float level, float2 norm, float2 grid, bool roll )
-{
-	float grey	= dot( rgb, float3( 0.299, 0.587, 0.114 ) );
-	rgb		= lerp( rgb, grey * float3( 0.9, 0.8, 1.15 ), 0.25 * level );
-	uint2 cell	= (uint2)( floor( grid ) + 8192.0 );
-	uint row	= wd_hash( cell.y ^ wd_hash( (uint)( timers.x * 30.0 ) ) );
-	if ( roll )
-	{
-		float clock	= timers.x / WD_STORM_PULSE_LIFE;
-		uint seed	= wd_hash( (uint)clock ^ 0x4d2fu );
-		float front	= frac( clock ) * WD_STORM_PULSE_LIFE * 0.7;
-		float band	= wd_rand( seed ^ 0x31c7u ) < 0.6 ? exp( -pow( (get_ring_distance( norm, seed ) - front) * 40.0, 2.0 ) ) : 0.0;
-		rgb		+= level * band * (0.25 * float3( 0.8, 0.6, 1.0 ) + (wd_rand( cell.x ^ row ) - 0.5) * 0.3);
-	}
-	uint glitch_band	= (uint)( cell.y / 6.0 );
-	bool glitch	= wd_rand( glitch_band ^ wd_hash( (uint)( timers.x * 2.0 ) ^ 0x6a09u ) ) > 1.0 - 0.03 * level;
-	rgb		= glitch ? lerp( rgb, grey * float3( 0.9, 0.7, 1.3 ) + 0.12, 0.6 ) : rgb;
-	float strike	= wd_rand( (uint)( timers.x * 4.0 ) ^ 0xc13fu ) > 1.0 - 0.04 * level ? 0.35 : 0.0;
-	return max( 0.0, lerp( rgb, float3( 0.85, 0.75, 1.0 ), strike ) );
 }
 
 float3 get_sun_glare ( float2 panel )
@@ -289,9 +240,7 @@ float3 apply_screen_fx ( float3 rgb, float2 norm, float2 grid, float2 panel, boo
 			rgb	= apply_magnetism( rgb, norm, bus_wd_screen_strike_mag, bus_wd_screen_strike_dir.w );
 	}
 	[branch] if ( fx.z > 0.0 )
-		rgb		= apply_psy( rgb, fx.z, norm, grid, roll );
-	[branch] if ( fx.w > 0.0 )
-		rgb		= apply_storm( rgb, fx.w, norm, grid, roll );
+		rgb		= apply_psy( rgb, fx.z, grid );
 	[branch] if ( bus_engine_sun_los.x > 0.5 )
 		rgb		+= get_sun_glare( panel );
 	return rgb;

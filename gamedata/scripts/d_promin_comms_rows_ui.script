@@ -384,7 +384,8 @@ function new(kit, parent, row_chars, layout)
         end
         set_shown(head.square, unread)
         local room = text_cfg.right - text_x - wd_text.measure(font, time, head_cfg.meta_h) - time_cfg.gap
-        local name = wd_text.ellipsize(font, wd_text.get_upper(entry.name or ""), head_cfg.h, room)
+        local sender_name = entry.phantom and wd_psy_phantoms.get_sender_name(entry) or entry.name
+        local name = wd_text.ellipsize(font, wd_text.get_upper(sender_name or ""), head_cfg.h, room)
         head.name.place(px.x(text_x), px.y(row_y + head_cfg.inset))
         head.name.show(name, inverted_role or get_tone_role(entry))
         local name_w = wd_text.measure(font, name, head_cfg.h) + head_cfg.gap
@@ -404,6 +405,9 @@ function new(kit, parent, row_chars, layout)
         end
         local lines = block.lines
         local value = lines[index]
+        if block.entry.phantom then
+            value = wd_psy_phantoms.scramble(wd_psy_phantoms.swap_word(value, block.entry, index, #lines))
+        end
         local more = block.more
         if more and index == #lines then
             value = value .. ACCENT .. d_promin_comms_feed.format_more(more)

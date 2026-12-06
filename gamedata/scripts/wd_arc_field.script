@@ -20,9 +20,18 @@ FLARE_LOOKBACK = 48
 COMPASS_HZ = 10
 FIELD_START = 10
 EDGE_FIELD = 20
+-- Psi storm vortex columns, timed like psi_storm_manager, which strikes at 20 s and drops a vortex at 25 s
+VORTEX_STRIKE_S = 20
+VORTEX_END_S = 25
+-- Share of the strike current the column carries as it charges
+VORTEX_CHARGE = 0.35
+VORTEX_DECAY_S = 0.6
+-- Field in Earth units is this over the distance from a striking column, 4 at 50 m, held flat inside the core
+VORTEX_FIELD = 200
+VORTEX_CORE = 10
 
 local OWNER = "Wearable Devices"
-local DESCRIPTION = "Electra field at the wrist in view space and mask magnetisation, the last degauss"
+local DESCRIPTION = "Electra and psi vortex field at the wrist in view space and mask magnetisation, the last degauss"
 local MIN_DISTANCE = 0.01
 local U32 = 4294967296
 local ARC_SCALE = FIELD_SHOWS * FIELD_START / (1 - FIELD_SHOWS / EDGE_FIELD)
@@ -40,6 +49,9 @@ local origin_x, origin_z = 0, 0
 local last_update_at = nil
 local compass_sample = nil
 local compass_turn = 0
+local vortex_x, vortex_z = 0, 0
+local storm_second, storm_second_at = nil, 0
+local struck_at = setmetatable({}, { __mode = "k" })
 local field_row = { 0, 0, 0, 0 }
 local degauss_row = { NO_DEGAUSS, 0, 0, 0 }
 local rows = { field_row, degauss_row }
@@ -174,15 +186,70 @@ local function get_burst_field(burst)
     return field_x, field_z
 end
 
+local function get_vortexes()
+    if not (psi_storm_manager and psi_storm_manager.is_loaded()) then
+        return
+    end
+    local manager = psi_storm_manager.get_psi_storm_manager()
+    return manager.started and manager.vortexes
+end
+
+-- Seconds into the storm, the manager's whole second plus the time since it last ticked
+local function get_storm_seconds(now)
+    local second = GetEvent("psi_storm", "time")
+    if not second then
+        return
+    end
+    if second ~= storm_second then
+        storm_second, storm_second_at = second, now
+    end
+    return second + math.min((now - storm_second_at) / 1000, 1)
+end
+
+local function get_vortex_current(vortex, life, now)
+    if not vortex.hit then
+        struck_at[vortex] = nil
+        local charge = clamp(life / VORTEX_STRIKE_S, 0, 1)
+        return VORTEX_CHARGE * charge * charge
+    end
+    local struck = struck_at[vortex]
+    if not struck then
+        struck = now
+        struck_at[vortex] = now
+    end
+    local residual = VORTEX_CHARGE * clamp((VORTEX_END_S - life) / (VORTEX_END_S - VORTEX_STRIKE_S), 0, 1)
+    return math.exp(-(now - struck) / 1000 / VORTEX_DECAY_S) + residual
+end
+
+-- Each vortex is a vertical discharge column whose field circles it like an arc's
+local function measure_vortexes(origin, now)
+    vortex_x, vortex_z = 0, 0
+    local vortexes = get_vortexes()
+    local seconds = vortexes and get_storm_seconds(now)
+    if not seconds then
+        return
+    end
+    for _, vortex in pairs(vortexes) do
+        local life = seconds - vortex.start_time
+        local pos = vortex.particle_pos
+        if pos and life >= 0 and life < VORTEX_END_S then
+            local dx, dz = origin.x - pos.x, origin.z - pos.z
+            local distance = math.max(math.sqrt(dx * dx + dz * dz), VORTEX_CORE)
+            local pull = VORTEX_FIELD * get_vortex_current(vortex, life, now) / (distance * distance)
+            vortex_x, vortex_z = vortex_x + dz * pull, vortex_z - dx * pull
+        end
+    end
+end
+
 function get_compass_turn()
-    if arc_count == 0 then
+    if arc_count == 0 and vortex_x == 0 and vortex_z == 0 then
         return 0
     end
     local sample = math.floor(time_global() / 1000 * COMPASS_HZ)
     if sample ~= compass_sample then
         compass_sample = sample
         local field_x, field_z = get_burst_field(math.floor(sample * ARC_BURST_HZ / COMPASS_HZ))
-        compass_turn = math.atan2(field_x, 1 + field_z)
+        compass_turn = math.atan2(field_x + vortex_x, 1 + field_z + vortex_z)
     end
     return compass_turn
 end
@@ -196,8 +263,11 @@ local function set_field(field_x, field_z, seconds, dt)
     local magnetisation = field_row[4]
     if strength > MAGNETISE_ABOVE then
         magnetisation = math.min(MAGNETISE_MAX, magnetisation + (strength - MAGNETISE_ABOVE) * MAGNETISE_RATE * dt)
-    elseif strength < FIELD_SHOWS and magnetisation > DEGAUSS_MIN then
-        degauss_row[1], degauss_row[2] = seconds, magnetisation
+    elseif strength < FIELD_SHOWS and magnetisation > 0 then
+        -- A stain too faint for the wobble clears without it
+        if magnetisation > DEGAUSS_MIN then
+            degauss_row[1], degauss_row[2] = seconds, magnetisation
+        end
         magnetisation = 0
     end
     local camera = wd_core.get_render_device()
@@ -212,6 +282,7 @@ local function clear_field()
     candidate_count = 0
     next_sense_at = 0
     arc_count = 0
+    vortex_x, vortex_z = 0, 0
     field_row[1], field_row[2], field_row[3], field_row[4] = 0, 0, 0, 0
     degauss_row[1], degauss_row[2] = NO_DEGAUSS, 0
 end
@@ -243,8 +314,9 @@ local function update()
             sense_candidates(origin)
         end
         measure_arcs(origin)
+        measure_vortexes(origin, now)
         local field_x, field_z = get_field()
-        set_field(field_x, field_z, now / 1000, dt)
+        set_field(field_x + vortex_x, field_z + vortex_z, now / 1000, dt)
     else
         clear_field()
     end

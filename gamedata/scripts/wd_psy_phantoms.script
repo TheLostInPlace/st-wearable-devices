@@ -1,0 +1,349 @@
+-- Psy phantoms on the Promin, a hostile contact behind you on the map that is gone when you turn to it
+-- and messages from nobody that are gone the next time the log is read
+UPDATE_MS = 100
+ROLL_MS = 1000
+-- Psy health lost before phantoms start, and below which they all clear
+SHOWS_FROM = 0.2
+CLEARS_BELOW = 0.1
+-- Chance a second at full psy loss
+MARK_CHANCE = 0.15
+MESSAGE_CHANCE = 0.03
+-- Time spent low before phantoms start and before they reach the full chance, draining back at the same pace
+RAMP_DELAY_MS = 15000
+RAMP_FULL_MS = 60000
+MARK_NEAR = 25
+MARK_FAR = 70
+-- Each contact in one spell spawns this much nearer than the last
+APPROACH_MIN = 5
+APPROACH_MAX = 10
+MARK_LIFE_MIN_MS = 4000
+MARK_LIFE_MAX_MS = 10000
+-- The contact jumps instead of gliding, turning back before it lands on top of you
+MARK_JUMP_FLOOR = 15
+MARK_JUMP_MIN = 3
+MARK_JUMP_MAX = 6
+MARK_JUMP_MIN_MS = 800
+MARK_JUMP_MAX_MS = 1400
+-- A contact spawns at least this far round from where you face, and turning within LOOK_DEG of it clears it
+AWAY_DEG = 70
+LOOK_DEG = 10
+MESSAGE_LINES = 12
+NAMED_LINES = 2
+NAMED_CHANCE = 0.25
+-- Above every engine object id, so no task or colour lookup matches it
+MARK_ID = 70000
+
+-- The stock hostile spot is hidden on the minimap, so the contact takes the neutral dot in blood red
+local MARK_SPOT = "neutral_location"
+local MARK_PX = 16
+-- The contact flares with the screen's psy heartbeat, WD_PSY_BEAT in wd_screen_fx.h
+local BEAT_MS = 1200
+local MARK_REST = { 120, 0, 0 }
+local MARK_FLARE = { 255, 30, 30 }
+local BLINK_STEPS = 8
+
+-- UTF-8 Russian for unknown signal, which the cp1251 font draws as broken encoding
+local SENDER_BYTES = "\208\157\208\181\208\184\208\183\208\178\208\181\209\129\209\130\208\189\209\139\208\185 \209\129\208\184\208\179\208\189\208\176\208\187"
+local SENDER = "st_wd_phantom_sender"
+local LINE_FORMAT = "st_wd_phantom_%d"
+local NAMED_FORMAT = "st_wd_phantom_named_%d"
+-- The minute of the reactor explosion, 26 April 1986
+local STAMP = { year = 1986, month = 4, day = 26, hour = 1, minute = 23 }
+local CLEAR_MS = 300
+local CLEAR_EVERY_MIN_MS = 3000
+local CLEAR_EVERY_MAX_MS = 7000
+local SWAP_MS = 100
+local SWAP_EVERY_MIN_MS = 4000
+local SWAP_EVERY_MAX_MS = 8000
+local SWAP_WORDS = { [3] = "RUN", [4] = "HERE", [5] = "AWAKE", [6] = "BEHIND" }
+-- Each # in a phantom line and each cell of the map corruption rerolls to a random glyph this often
+SCRAMBLE_MS = 60
+local SCRAMBLE_MARK = "#"
+local CORRUPT_BLANK = 0.4
+local GLYPHS = {}
+for char in ("ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#$&@*+=?/|<>[]{}~^"):gmatch(".") do
+    GLYPHS[#GLYPHS + 1] = char
+end
+for code = 0xC0, 0xDF do
+    GLYPHS[#GLYPHS + 1] = string.char(code)
+end
+
+local mark = nil
+local blink_icons = nil
+local mark_dies = 0
+local mark_x, mark_z, mark_heading = 0, 0, 0
+local next_jump_at = 0
+local last_distance = nil
+local offset_x, offset_z = 0, 0
+local next_roll_at = 0
+local messages_sent = false
+local clear_until, next_clear_at = 0, 0
+local swap_until, next_swap_at, swap_seed = 0, 0, 0
+local swap_entry = nil
+local haunt = 0
+local sender_clear, swap_on = false, false
+local low_ms, last_update_at = 0, nil
+
+local function get_drop()
+    return clamp(1 - wd_vitals.get_psy(), 0, 1)
+end
+
+local function get_heading()
+    local dir = device().cam_dir
+    return math.atan2(dir.x, dir.z)
+end
+
+local function get_between(low, high)
+    return low + math.random() * (high - low)
+end
+
+local function clear_mark()
+    mark = nil
+end
+
+local function get_blink_icons()
+    if blink_icons == nil then
+        local base = wd_map_spots.get_icon(MARK_SPOT)
+        blink_icons = false
+        if base then
+            blink_icons = {}
+            for step = 0, BLINK_STEPS do
+                local icon = {}
+                for key, value in pairs(base) do
+                    icon[key] = value
+                end
+                local level = step / BLINK_STEPS
+                icon.px_w, icon.px_h = MARK_PX * base.px_w / base.px_h, MARK_PX
+                icon.r = math.floor(MARK_REST[1] + (MARK_FLARE[1] - MARK_REST[1]) * level + 0.5)
+                icon.g = math.floor(MARK_REST[2] + (MARK_FLARE[2] - MARK_REST[2]) * level + 0.5)
+                icon.b = math.floor(MARK_REST[3] + (MARK_FLARE[3] - MARK_REST[3]) * level + 0.5)
+                icon.tint, icon.tint_level = nil, nil
+                blink_icons[step + 1] = icon
+            end
+        end
+    end
+    return blink_icons or nil
+end
+
+local function get_blink_icon(icons, now)
+    local beat = (now % BEAT_MS) / BEAT_MS
+    local pulse = math.exp(-((beat - 0.05) * 30) ^ 2) + 0.6 * math.exp(-((beat - 0.2) * 30) ^ 2)
+    return icons[math.floor(math.min(pulse, 1) * BLINK_STEPS + 0.5) + 1]
+end
+
+local function spawn_mark(now)
+    local icons = get_blink_icons()
+    if not icons then
+        return
+    end
+    local side = math.random() < 0.5 and -1 or 1
+    local bearing = get_heading() + side * math.rad(AWAY_DEG + math.random() * (180 - AWAY_DEG))
+    local distance = last_distance and last_distance - get_between(APPROACH_MIN, APPROACH_MAX) or MARK_FAR - math.random() * APPROACH_MAX
+    distance = math.max(distance, MARK_NEAR)
+    last_distance = distance
+    local origin = db.actor:position()
+    -- the map draws marks in global coordinates
+    local global_x, _, global_z = wd_compass.get_global_xyz(origin, db.actor:game_vertex_id())
+    offset_x, offset_z = global_x - origin.x, global_z - origin.z
+    mark_x, mark_z = origin.x + distance * math.sin(bearing), origin.z + distance * math.cos(bearing)
+    mark_heading = math.random() * 2 * math.pi
+    next_jump_at = now + get_between(MARK_JUMP_MIN_MS, MARK_JUMP_MAX_MS)
+    mark_dies = now + get_between(MARK_LIFE_MIN_MS, MARK_LIFE_MAX_MS)
+    mark = {
+        id = MARK_ID,
+        icon = get_blink_icon(icons, now),
+        blink_icons = icons,
+        pos_x = mark_x + offset_x,
+        pos_z = mark_z + offset_z,
+        pos_y = origin.y,
+    }
+end
+
+local function is_looked_at(x, z)
+    local origin = db.actor:position()
+    local dx, dz = x - origin.x, z - origin.z
+    local turn = math.abs((math.atan2(dx, dz) - get_heading() + math.pi) % (2 * math.pi) - math.pi)
+    return turn < math.rad(LOOK_DEG)
+end
+
+local function move_mark(target, now)
+    if now >= next_jump_at then
+        local heading = mark_heading + math.rad(get_between(-40, 40))
+        local jump = get_between(MARK_JUMP_MIN, MARK_JUMP_MAX)
+        local x, z = mark_x + jump * math.sin(heading), mark_z + jump * math.cos(heading)
+        local origin = db.actor:position()
+        if (x - origin.x) ^ 2 + (z - origin.z) ^ 2 < MARK_JUMP_FLOOR ^ 2 then
+            mark_heading = math.atan2(mark_x - origin.x, mark_z - origin.z)
+            x, z = mark_x + jump * math.sin(mark_heading), mark_z + jump * math.cos(mark_heading)
+        end
+        mark_x, mark_z = x, z
+        next_jump_at = now + get_between(MARK_JUMP_MIN_MS, MARK_JUMP_MAX_MS)
+        target.pos_x, target.pos_z = mark_x + offset_x, mark_z + offset_z
+    end
+    if now >= mark_dies or is_looked_at(mark_x, mark_z) then
+        clear_mark()
+    end
+end
+
+local function get_line()
+    if math.random() < NAMED_CHANCE then
+        local name = db.actor:character_name()
+        local line = game.translate_string(string.format(NAMED_FORMAT, math.random(NAMED_LINES)))
+        return (line:gsub("%%s", function()
+            return name
+        end))
+    end
+    return game.translate_string(string.format(LINE_FORMAT, math.random(MESSAGE_LINES)))
+end
+
+local function send_message()
+    if wd_comms.add_phantom(SENDER_BYTES, get_line(), STAMP) then
+        messages_sent = true
+        xr_sound.set_sound_play(db.actor:id(), "pda_tips")
+    end
+end
+
+function get_dread()
+    return clamp((low_ms - RAMP_DELAY_MS) / (RAMP_FULL_MS - RAMP_DELAY_MS), 0, 1)
+end
+
+-- The broken sender resolves for a moment and a word of the text swaps for a blink, while a phantom message is in the log
+local function haunt_messages(now)
+    if now >= next_clear_at then
+        clear_until = now + CLEAR_MS
+        next_clear_at = now + get_between(CLEAR_EVERY_MIN_MS, CLEAR_EVERY_MAX_MS)
+    end
+    if now >= next_swap_at then
+        swap_until = now + SWAP_MS
+        swap_seed = math.random(1000)
+        next_swap_at = now + get_between(SWAP_EVERY_MIN_MS, SWAP_EVERY_MAX_MS)
+        local phantoms = {}
+        for _, entry in ipairs(wd_comms.get_messages()) do
+            if entry.phantom then
+                phantoms[#phantoms + 1] = entry
+            end
+        end
+        swap_entry = phantoms[math.random(math.max(#phantoms, 1))]
+    end
+    local clear, swap = now < clear_until, now < swap_until
+    if clear ~= sender_clear or swap ~= swap_on then
+        sender_clear, swap_on = clear, swap
+        haunt = haunt + 1
+    end
+end
+
+local function stop_haunting()
+    if sender_clear or swap_on then
+        sender_clear, swap_on = false, false
+        haunt = haunt + 1
+    end
+end
+
+local function roll(now, drop)
+    next_roll_at = now + ROLL_MS
+    local strength = clamp((drop - SHOWS_FROM) / (1 - SHOWS_FROM), 0, 1) * get_dread()
+    if strength <= 0 then
+        return
+    end
+    if not mark and math.random() < MARK_CHANCE * strength then
+        spawn_mark(now)
+    end
+    if math.random() < MESSAGE_CHANCE * strength then
+        send_message()
+    end
+end
+
+local function update()
+    local now = time_global()
+    local drop = get_drop()
+    local step = math.min(now - (last_update_at or now), ROLL_MS)
+    last_update_at = now
+    if drop >= SHOWS_FROM then
+        low_ms = math.min(low_ms + step, RAMP_FULL_MS)
+    else
+        low_ms = math.max(low_ms - step, 0)
+    end
+    if not d_promin.is_worn() or drop < CLEARS_BELOW then
+        clear_mark()
+        last_distance = nil
+        stop_haunting()
+        if messages_sent then
+            messages_sent = false
+            wd_comms.clear_phantoms()
+        end
+        return
+    end
+    if mark then
+        move_mark(mark, now)
+    end
+    if messages_sent then
+        haunt_messages(now)
+    end
+    if now >= next_roll_at then
+        roll(now, drop)
+    end
+end
+
+function get_mark()
+    if mark then
+        mark.icon = get_blink_icon(mark.blink_icons, time_global())
+    end
+    return mark
+end
+
+-- Changes whenever a phantom message should look different, so the comms page redraws
+function get_haunt()
+    if not messages_sent then
+        return haunt
+    end
+    return haunt * 100000 + math.floor(time_global() / SCRAMBLE_MS) % 100000
+end
+
+local function get_glyph()
+    return GLYPHS[math.random(#GLYPHS)]
+end
+
+function scramble(value)
+    return (value:gsub(SCRAMBLE_MARK, get_glyph))
+end
+
+function get_corrupt_row(count)
+    local cells = {}
+    for index = 1, count do
+        cells[index] = math.random() < CORRUPT_BLANK and " " or get_glyph()
+    end
+    return table.concat(cells)
+end
+
+function get_sender_name(entry)
+    return sender_clear and game.translate_string(SENDER) or entry.name
+end
+
+function swap_word(value, entry, index, line_count)
+    if not swap_on or entry ~= swap_entry or index ~= swap_seed % line_count + 1 then
+        return value
+    end
+    local starts, words = {}, {}
+    for start, word, stop in value:gmatch("()(%a+)()") do
+        local whole = value:sub(start - 1, start - 1) ~= "'" and value:sub(stop, stop) ~= "'"
+        if whole and SWAP_WORDS[#word] then
+            starts[#starts + 1], words[#words + 1] = start, word
+        end
+    end
+    if #words == 0 then
+        return value
+    end
+    local pick = swap_seed % #words + 1
+    local start, word = starts[pick], words[pick]
+    return value:sub(1, start - 1) .. SWAP_WORDS[#word] .. value:sub(start + #word)
+end
+
+function register()
+    wd_core.register({
+        id = "wd_psy_phantoms",
+        callbacks = {
+            actor_on_update = { { update, interval = UPDATE_MS } },
+            actor_on_net_destroy = { clear_mark },
+        },
+    })
+end

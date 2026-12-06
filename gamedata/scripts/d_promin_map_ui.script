@@ -48,6 +48,13 @@ local POINTER_SPAN = 2
 
 local MARK_SCALE = QUEST_DOT / ICON_H
 
+-- Rerolling glyphs over a psy phantom contact
+local CORRUPT_ROWS = 3
+local CORRUPT_COLS = 4
+local CORRUPT_H = px.h(20)
+-- Light, red and near black rows so some glyphs stand out on any ground
+local CORRUPT_ROLES = { "text", "crit", "fill" }
+
 local function new_tile_icon(id, scale, rgb)
     return { id = id, px_w = 1, px_h = 1, scale = scale, r = rgb[1], g = rgb[2], b = rgb[3] }
 end
@@ -242,8 +249,28 @@ local function apply_map_layer(slot, layer, screen)
     set_shown(slot, true)
 end
 
+local function update_corruption(page, center_x, center_y)
+    local rows = page.corruption
+    if not rows then
+        return
+    end
+    local now = time_global()
+    local reroll = center_x and now >= page.corrupt_at
+    if reroll then
+        page.corrupt_at = now + wd_psy_phantoms.SCRAMBLE_MS
+    end
+    for index, text in ipairs(rows) do
+        if reroll then
+            text.place(center_x - page.corrupt_w / 2, center_y + (index - 1 - CORRUPT_ROWS / 2) * CORRUPT_H)
+            text.show(wd_psy_phantoms.get_corrupt_row(CORRUPT_COLS), CORRUPT_ROLES[math.random(#CORRUPT_ROLES)])
+        end
+        text.set_visible(center_x ~= nil)
+    end
+end
+
 local function hide_all(page)
     page.chrome.set_visible(false)
+    update_corruption(page, nil, nil)
     set_shown(page.jam_fill, false)
     for _, slot in ipairs(page.map_slots) do
         set_shown(slot, false)
@@ -415,6 +442,12 @@ function build(ctx)
         page.overlay =
             d_promin_nav_overlay_ui.new(kit, page.screen, link_layer, d_promin_nav_overlay_ui.LAYOUTS[ctx.theme])
         page.sidebar = d_promin_nav_sidebar_ui.new(kit, d_promin_nav_sidebar_ui.LAYOUTS[ctx.theme])
+        page.corruption = {}
+        for index = 1, CORRUPT_ROWS do
+            page.corruption[index] = kit.new_text({ chars = CORRUPT_COLS, height = CORRUPT_H })
+        end
+        page.corrupt_w = wd_text.measure(kit.font, string.rep("M", CORRUPT_COLS), CORRUPT_H)
+        page.corrupt_at = 0
     end
 
     local function reposition()
@@ -533,6 +566,7 @@ function build(ctx)
         local exit_mark_id = quest and quest.exit_mark_id
         local exit_x, exit_y, exit_w, exit_h
         local items = wd_map_labels.clear_list(page.items)
+        local phantom_x, phantom_y = nil, nil
         for index, slot in ipairs(page.marks) do
             local mark = marks[index]
             local shown = false
@@ -544,6 +578,9 @@ function build(ctx)
                     local is_routed_exit = exit_mark_id ~= nil and mark.id == exit_mark_id
                     local tint = is_routed_exit and get_icon_tint(TRACKED_RGB) or nil
                     shown = place_icon_inside(page, slot, icon, scale, center_x, center_y, mark.dy, tint)
+                    if shown and mark.id == wd_psy_phantoms.MARK_ID then
+                        phantom_x, phantom_y = center_x, center_y
+                    end
                     local title = shown and page.task_titles[mark.id]
                     local is_exit = shown and is_routed_exit
                     if title or is_exit then
@@ -570,6 +607,7 @@ function build(ctx)
             end
             set_shown(slot, shown)
         end
+        update_corruption(page, phantom_x, phantom_y)
         local obstacles = wd_map_labels.clear_list(page.obstacles)
         obstacles[1] = page.arrow_rect
         local overlay = page.overlay

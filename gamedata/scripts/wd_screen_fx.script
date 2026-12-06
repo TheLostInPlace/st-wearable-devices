@@ -1,19 +1,15 @@
 LANE = "wd_screen_interference"
 MIN_BUS_VERSION = 7
 UPDATE_MS = 100
--- Share of full strength an emission or psi storm gains or loses per second
+-- Share of full strength an emission gains or loses per second
 RAMP_PER_SECOND = 0.5
 
 local OWNER = "Wearable Devices"
-local DESCRIPTION = "device screen interference, x emission field up to 2, z psy health lost and w psi storm on every screen, y jam in the navigation box"
+local DESCRIPTION = "device screen interference, x emission field up to 2 and z psy health lost on every screen, y jam in the navigation box"
 
 local token = nil
-local emission, storm = 0, 0
-local published_emission, published_jam, published_psy, published_storm = nil, nil, nil, nil
-
-local function is_on(manager)
-    return manager ~= nil and manager.is_loaded() and manager.is_started() == true
-end
+local emission = 0
+local published_emission, published_jam, published_psy = nil, nil, nil
 
 local function approach(value, target)
     local step = RAMP_PER_SECOND * UPDATE_MS / 1000
@@ -31,14 +27,13 @@ end
 local function update()
     local glitch = get_glitch()
     emission = glitch > 0 and glitch or approach(emission, wd_screen_strike.get_field())
-    storm = approach(storm, is_on(psi_storm_manager) and 1 or 0)
     local psy = clamp(1 - wd_vitals.get_psy(), 0, 1)
     local jam = wd_signal.get_jam() * wd_signal_config.STATIC_AT_FULL_JAM
-    if emission == published_emission and jam == published_jam and psy == published_psy and storm == published_storm then
+    if emission == published_emission and jam == published_jam and psy == published_psy then
         return
     end
-    published_emission, published_jam, published_psy, published_storm = emission, jam, psy, storm
-    shader_bus.set(token, emission, jam, psy, storm)
+    published_emission, published_jam, published_psy = emission, jam, psy
+    shader_bus.set(token, emission, jam, psy, 0)
 end
 
 function register()

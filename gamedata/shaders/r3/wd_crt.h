@@ -75,6 +75,44 @@ float4 sample_panel_texel ( ui_vert_out I )
 
 #include "wd_crt_field.h"
 
+#ifdef WD_ARC_FIELD
+#define WD_GHOST_FIT	0.3
+
+// Psy double vision, a faint copy of each item drifts within a share of its own size as psy health drops
+// The backdrop filling the panel keeps one image, its copy would only cut a seam at the edge
+float4 wd_psy_ghost ( ui_vert_out I, float4 r, float2 nx, float2 ny, float2 tx, float2 ty )
+{
+	float drop	= bus_wd_screen_interference.z;
+	float k		= smoothstep( 0.1, 0.8, drop );
+	[branch]
+	if ( k > 0.0 )
+	{
+		float det	= nx.x * ny.y - ny.x * nx.y;
+		det		= abs( det ) < 1e-12 ? 1e-12 : det;
+		float4 rect	= wd_picture_rect( I );
+		float2 extent	= rect.zw - rect.xy;
+		float tex_det	= tx.x * ty.y - ty.x * tx.y;
+		float covers	= abs( extent.x * extent.y * det / (abs( tex_det ) < 1e-20 ? 1e-20 : tex_det) );
+		float2 texel;
+		s_base.GetDimensions( texel.x, texel.y );
+		texel		= 1.0 / texel;
+		// the item's size in panel fractions, the UI quads sit square to the panel
+		float2 per_tc	= float2( length( float2( nx.x, ny.x ) ), length( float2( nx.y, ny.y ) ) )
+				/ max( float2( length( float2( tx.x, ty.x ) ), length( float2( tx.y, ty.y ) ) ), 1e-12 );
+		float2 fit	= WD_GHOST_FIT * extent * per_tc;
+		float2 shift	= clamp( get_psy_ghost_shift( drop ), -fit, fit );
+		ui_vert_out J	= I;
+		J.panel		= I.panel - shift * PANEL_SIZE;
+		float4 ghost	= wd_bent_sample( J, I.tc0 - wd_panel_step( shift, nx, ny, tx, ty, det ), rect, texel );
+		// a copy that lands off the item's own quad cannot be drawn, so the item keeps its full weight there
+		float w		= covers > WD_BACKDROP_SHARE ? 0.0 : 0.4 * k * ghost.a;
+		float a		= lerp( r.a, ghost.a, w );
+		r		= float4( lerp( r.rgb * r.a, ghost.rgb * ghost.a, w ) / max( a, 1e-6 ), a );
+	}
+	return r;
+}
+#endif
+
 float4 	main ( ui_vert_out I )	: SV_Target
 {
 	wd_occlude( I.cpos );
@@ -83,6 +121,7 @@ float4 	main ( ui_vert_out I )	: SV_Target
 	float2 grid	= I.metric / CRT_PITCH;
 #ifdef WD_ARC_FIELD
 	float4 r	= wd_field_sample( I, raw, norm, grid );
+	r		= wd_psy_ghost( I, r, ddx( raw ), ddy( raw ), ddx( I.tc0 ), ddy( I.tc0 ) );
 #else
 	float4 r	= WD_CRT_SAMPLE( I );
 #endif
