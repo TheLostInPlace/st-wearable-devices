@@ -64,6 +64,10 @@ ANTENNA_2_KEEPS = {
     l13u_warlab = true,
 }
 
+-- Share of the level and area jam left on these levels once the Brain Scorcher is off
+-- Every game without story mode starts with it off
+SCORCHER_OFF = { l10_radar = 0.5, l10_red_forest = 0.5 }
+
 -- Map data chips, each unlocks one jammed level's map for the rest of the save
 CHIPS = {
     { section = "wd_map_chip_x16", level = "l08u_brainlab" },

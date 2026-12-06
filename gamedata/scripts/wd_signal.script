@@ -40,12 +40,15 @@ local function is_news_blocked(level_name)
     return dynamic_news_helper and dynamic_news_helper.IsInvalidMap and dynamic_news_helper.IsInvalidMap(level_name) or false
 end
 
+local function get_scorcher_share(level_name)
+    local share = config.SCORCHER_OFF[level_name]
+    return share and has_alife_info("bar_deactivate_radar_done") and share or 1
+end
+
 function get_level_jam(level_name)
     local stock = is_news_blocked(level_name) and 1 or 0
-    if is_exempt() then
-        return stock
-    end
-    return config.LEVEL_JAM[level_name] or stock
+    local listed = not is_exempt() and config.LEVEL_JAM[level_name]
+    return listed and listed * get_scorcher_share(level_name) or stock
 end
 
 local function get_smart(name)
@@ -210,8 +213,9 @@ function get_jam_at(level_name, pos, vertex)
         return found
     end
     local near = 0
+    local share = get_scorcher_share(level_name)
     for _, area in ipairs(config.AREAS[level_name] or {}) do
-        near = math.max(near, get_area_jam(area, pos))
+        near = math.max(near, get_area_jam(area, pos) * share)
     end
     get_level_smarts()
     near = math.max(near, get_squads_jam(pos))
